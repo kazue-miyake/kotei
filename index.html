@@ -226,7 +226,7 @@ table.costT td.muted{color:var(--mut)}
 <body>
 <div class="app">
 <div class="topbar">
-  <h1>製造工程表</h1><span class="sub">盛付スケジュール管理 v27.6 原価管理</span>
+  <h1>製造工程表</h1><span class="sub">盛付スケジュール管理 v27.7 原価管理</span>
   <span class="savestat" id="saveStat"></span>
   <button class="btn" id="btnLogout" style="font-size:11px;padding:3px 8px;border-color:#8fa5c0;color:#cfd9e6;background:transparent">ログアウト</button>
   <div class="tabs">
@@ -440,11 +440,12 @@ const RELEASE_ORDER = [
    毎回おなじ時間で流すものだけをここに書く。番号がある商品は番号、固定行は名前で指定。
    その日だけ変えたいときは、画面の「切上分」の欄に直接打てば上書きできる */
 const FIX_MIN = {
-  "留置昼":"3", "留置夕":"3",
+  /* 2026-11-18〜 唐揚げカップの数が変わったので時間を見直した値 */
+  "留置昼":"4", "留置夕":"4",
   "ﾊﾝﾊﾞｰｸﾞ弁当":"3", "ハンバーグ弁当":"3",
-  "198":"3",   /* 金賞唐揚げ弁当 */
-  "397":"5",   /* 金賞唐揚げ 単品5個入 */
-  "398":"5",   /* 大御所唐揚げ 単品5個入(塩) */
+  "198":"5",   /* 金賞唐揚げ弁当 */
+  "397":"6",   /* 金賞唐揚げ 単品5個入(カップ) */
+  "398":"6",   /* 大御所唐揚げ 単品5個入(カップ・塩) */
   /* 2026-09-15〜10-08の実績に合わせた値 */
   "日替わり準備":"5",
   "プチ":"10",          /* 15分→10分 */
