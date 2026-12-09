@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>朝礼メモ</title>
+<style>
+:root{
+  --ink:#1b2430; --navy:#22456b; --navy-d:#182f4b; --paper:#f3f2ee; --line:#c9c6bd;
+  --cell:#ffffff; --accent:#b4551f; --soft:#e8ecf2; --ok:#2e7d4f; --mut:#6b7079;
+  --memo:#fdf8e2;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{font-family:"Hiragino Kaku Gothic ProN","Hiragino Sans","Yu Gothic UI","Yu Gothic","Meiryo",sans-serif;
+  background:var(--paper);color:var(--ink);font-size:15px;line-height:1.6}
+button{font-family:inherit;cursor:pointer}
+input,select,textarea{font-family:inherit;font-size:15px;color:var(--ink)}
+
+.topbar{background:var(--navy);color:#fff;padding:8px 14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;position:sticky;top:0;z-index:5}
+.topbar h1{font-size:17px;margin:0;letter-spacing:.15em;font-weight:700}
+.me{font-size:12px;color:#cfd9e6;display:flex;align-items:center;gap:6px}
+.me input{width:110px;padding:3px 6px;border-radius:4px;border:1px solid #6d86a6;font-size:13px}
+.tabs{display:flex;gap:2px;margin-left:auto}
+.tabs button{background:var(--navy-d);color:#cfd9e6;border:none;padding:8px 16px;font-size:14px;border-radius:5px 5px 0 0}
+.tabs button.on{background:var(--paper);color:var(--ink);font-weight:700}
+.stat{font-size:11px;color:#bcd0e6}
+.stat.err{color:#ffb3a0}
+
+.wrap{max-width:900px;margin:0 auto;padding:12px 14px 80px}
+.pane{display:none}
+.pane.on{display:block}
+.banner{display:none;background:#fde3da;color:#8a2a0a;padding:8px 12px;border-radius:6px;margin-bottom:10px;font-size:13px}
+
+.btn{background:var(--navy);color:#fff;border:none;border-radius:6px;padding:9px 18px;font-size:15px}
+.btn.sub{background:#fff;color:var(--navy);border:1px solid var(--navy)}
+.btn.warn{background:#fff;color:#a33;border:1px solid #c88}
+.btn.sm{padding:4px 10px;font-size:13px}
+.btn:disabled{opacity:.45;cursor:default}
+
+/* 検索 */
+.search{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
+.search input[type=search]{flex:1;min-width:200px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;font-size:16px}
+.search select{padding:9px;border:1px solid var(--line);border-radius:8px;background:#fff}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.chip{border:1px solid var(--line);background:#fff;border-radius:16px;padding:4px 14px;font-size:14px}
+.chip.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+.count{font-size:13px;color:var(--mut);margin-bottom:8px}
+
+/* カード */
+.card{background:var(--cell);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:10px}
+.card.pin{border-left:5px solid var(--accent);background:var(--memo)}
+.card.today{border-left:5px solid var(--ok)}
+.chead{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--mut)}
+.chead .d{font-weight:700;color:var(--ink);font-size:14px}
+.badge{font-size:12px;padding:1px 8px;border-radius:10px;background:var(--soft);color:var(--navy);font-weight:700}
+.badge.c-ルール{background:#f6e0d2;color:#8a3a10}
+.badge.c-朝礼{background:#dcefe3;color:#1f5e3a}
+.badge.c-連絡{background:#e3e6f6;color:#2c3a8a}
+.ctitle{font-size:16.5px;font-weight:700;margin:4px 0 2px}
+.cbody{white-space:pre-wrap;word-break:break-word}
+.cbody.fold{max-height:9.6em;overflow:hidden;position:relative}
+.cbody.fold:after{content:"";position:absolute;left:0;right:0;bottom:0;height:2.4em;background:linear-gradient(transparent,var(--cell))}
+.card.pin .cbody.fold:after{background:linear-gradient(transparent,var(--memo))}
+.more{background:none;border:none;color:var(--navy);padding:2px 0;font-size:13px;text-decoration:underline}
+.cfoot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;font-size:13px}
+.reads{color:var(--mut);flex:1}
+.reads b{color:var(--ok)}
+.chk{background:#fff;border:1px solid var(--ok);color:var(--ok);border-radius:6px;padding:5px 12px;font-size:14px}
+.chk.done{background:var(--ok);color:#fff}
+mark{background:#ffe27a;padding:0 1px}
+.ops button{background:none;border:none;color:var(--mut);font-size:13px;text-decoration:underline;padding:2px 4px}
+
+/* フォーム */
+.form{background:#fff;border:1px solid var(--line);border-radius:10px;padding:16px}
+.form label{display:block;font-size:13px;color:var(--mut);margin:10px 0 3px}
+.form input[type=text],.form input[type=date],.form select,.form textarea{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:6px;background:#fff}
+.form textarea{min-height:260px;line-height:1.6}
+.row2{display:flex;gap:10px;flex-wrap:wrap}
+.row2>div{flex:1;min-width:150px}
+.form .acts{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap;align-items:center}
+.tpl{font-size:13px}
+
+/* 取込 */
+.box{background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:14px}
+.box h2{font-size:16px;margin:0 0 6px}
+.help{font-size:13px;color:var(--mut)}
+table.map{border-collapse:collapse;width:100%;font-size:13px;margin-top:8px}
+table.map th,table.map td{border:1px solid var(--line);padding:5px 7px;text-align:left;vertical-align:top}
+table.map th{background:var(--soft)}
+table.map td.ex{color:var(--mut);max-width:360px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.prev .card{font-size:14px}
+
+/* ログイン */
+.login{position:fixed;inset:0;background:var(--paper);display:flex;align-items:center;justify-content:center;z-index:50}
+.login .lbox{background:#fff;border:1px solid var(--line);border-radius:12px;padding:26px 28px;width:min(360px,92vw)}
+.login h2{margin:0 0 14px;font-size:20px;letter-spacing:.15em;color:var(--navy)}
+.login label{display:block;font-size:13px;color:var(--mut);margin:10px 0 3px}
+.login input{width:100%;padding:10px;border:1px solid var(--line);border-radius:6px}
+.login .err{color:#b3261e;font-size:13px;min-height:1.4em;margin-top:8px}
+.login .btn{width:100%;margin-top:10px}
+</style>
+</head>
+<body>
+
+<div class="login" id="login">
+  <div class="lbox">
+    <h2>朝礼メモ</h2>
+    <label>メールアドレス</label>
+    <input type="email" id="loginMail" autocomplete="username" placeholder="メールアドレス">
+    <label>パスワード</label>
+    <input type="password" id="loginPass" autocomplete="current-password" placeholder="パスワード" onkeydown="if(event.key==='Enter')loginSubmit()">
+    <div class="err" id="loginErr"></div>
+    <button class="btn" id="loginBtn" onclick="loginSubmit()">ログイン</button>
+  </div>
+</div>
+
+<div class="topbar">
+  <h1>朝礼メモ</h1>
+  <span class="me">名前 <input id="myName" placeholder="例: 三宅" onchange="setMyName(this.value)"></span>
+  <span class="stat" id="stat"></span>
+  <div class="tabs">
+    <button id="tb-list" class="on" onclick="showTab('list')">一覧・検索</button>
+    <button id="tb-edit" onclick="newPost()">＋書く</button>
+    <button id="tb-imp" onclick="showTab('imp')">取込・書出</button>
+  </div>
+</div>
+
+<div class="wrap">
+  <div class="banner" id="banner"></div>
+
+  <!-- ===== 一覧・検索 ===== -->
+  <div class="pane on" id="pane-list">
+    <div class="search">
+      <input type="search" id="q" placeholder="キーワードで検索（例: 有給  遅刻  手洗い）" oninput="onSearch()">
+      <select id="period" onchange="render()">
+        <option value="all">すべての期間</option>
+        <option value="today">今日</option>
+        <option value="week">この7日</option>
+        <option value="month">この30日</option>
+        <option value="year">この1年</option>
+      </select>
+      <button class="btn sub sm" onclick="reload(true)">最新を読込</button>
+    </div>
+    <div class="chips" id="chips"></div>
+    <div class="count" id="count"></div>
+    <div id="list"></div>
+    <div style="text-align:center"><button class="btn sub" id="moreBtn" style="display:none" onclick="showMore()">もっと見る</button></div>
+  </div>
+
+  <!-- ===== 書く ===== -->
+  <div class="pane" id="pane-edit">
+    <div class="form">
+      <div class="row2">
+        <div><label>日付</label><input type="date" id="fDate"></div>
+        <div><label>種類</label><select id="fCat"></select></div>
+        <div><label>書いた人</label><input type="text" id="fAuthor"></div>
+      </div>
+      <label>タイトル</label>
+      <input type="text" id="fTitle" placeholder="例: 12/10 朝礼">
+      <label>本文 <button type="button" class="btn sub sm tpl" onclick="useTemplate()">朝礼のひな形を入れる</button></label>
+      <textarea id="fBody" placeholder="内容を書いてください"></textarea>
+      <label style="display:flex;align-items:center;gap:6px;color:var(--ink);font-size:14px">
+        <input type="checkbox" id="fPin"> いつも上に出す（ルールなど大事なもの）
+      </label>
+      <div class="acts">
+        <button class="btn" id="saveBtn" onclick="savePost()">保存して共有</button>
+        <button class="btn sub" onclick="showTab('list')">やめる</button>
+        <span class="help" id="editNote"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 取込・書出 ===== -->
+  <div class="pane" id="pane-imp">
+    <div class="box">
+      <h2>gamba! から取り込む</h2>
+      <div class="help">gamba! から書き出した Excel（.xlsx）か CSV を選んでください。1行目が見出しの表を読み込みます。<br>
+      同じ内容をもう一度取り込んでも、二重には登録されません。画像は取り込みません。</div>
+      <p><input type="file" id="impFile" accept=".xlsx,.xls,.csv" onchange="impLoad(this.files[0])"></p>
+      <div id="impArea"></div>
+    </div>
+    <div class="box">
+      <h2>書き出し（バックアップ）</h2>
+      <div class="help">登録されているメモを全部 CSV ファイルに書き出します。Excel で開けます。</div>
+      <p><button class="btn sub" onclick="exportCsv()">CSVで書き出す</button></p>
+    </div>
+  </div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const CATS=["朝礼","ルール","連絡","その他"];
+const PAGE=50;
+let posts=[], reads={}, curCat="すべて", shown=PAGE, editId=null, lastLoad=0, searchTm=null;
+
+/* ================= Supabase（工程表アプリと同じアカウント・同じ保存先） ================= */
+const SB_URL="https://fnlstmlcaivptqkkjgpn.supabase.co";
+const SB_ANON="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZubHN0bWxjYWl2cHRxa2tqZ3BuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODM1NDA1MjgsImV4cCI6MjA5OTExNjUyOH0.iA9z-X6gvIZjhTszEYWK3WZZNZE35OAC7hceSYNjfvY";
+const RT_KEY="chorei-rt";
+let sbAccess=null, tokTm=null;
+function sbAuthFetch(path,body){ return fetch(SB_URL+"/auth/v1/"+path,{method:"POST",headers:{apikey:SB_ANON,"Content-Type":"application/json"},body:JSON.stringify(body)}); }
+async function doLogin(email,pass){
+  const r=await sbAuthFetch("token?grant_type=password",{email,password:pass});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok||!j.access_token){
+    const m=j.error_description||j.msg||"";
+    throw new Error(/invalid/i.test(m)?"メールアドレスかパスワードが違います":(m||"ログインできませんでした"));
+  }
+  sbAccess=j.access_token;
+  try{ localStorage.setItem(RT_KEY,j.refresh_token); }catch(e){}
+  schedTok(j.expires_in);
+}
+async function tryRefresh(){
+  let rt=null; try{ rt=localStorage.getItem(RT_KEY); }catch(e){}
+  if(!rt) return false;
+  try{
+    const r=await sbAuthFetch("token?grant_type=refresh_token",{refresh_token:rt});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok||!j.access_token) return false;
+    sbAccess=j.access_token;
+    try{ localStorage.setItem(RT_KEY,j.refresh_token); }catch(e){}
+    schedTok(j.expires_in); return true;
+  }catch(e){ return false; }
+}
+function schedTok(sec){ clearTimeout(tokTm); tokTm=setTimeout(tryRefresh,Math.max(60,((sec||3600)-300))*1000); }
+async function sbFetch(path,opt,retry){
+  opt=opt||{};
+  opt.headers=Object.assign({apikey:SB_ANON,Authorization:"Bearer "+sbAccess},opt.headers||{});
+  const r=await fetch(SB_URL+path,opt);
+  if(r.status===401&&retry!==false&&await tryRefresh()){ return sbFetch(path,opt,false); }
+  return r;
+}
+/* 前方一致するキーを全部(1000件ずつ)読む */
+async function stAll(pre){
+  const out=[]; let off=0;
+  for(;;){
+    const r=await sbFetch("/rest/v1/kv?select=key,value&key=like."+encodeURIComponent(pre)+"*&order=key&limit=1000&offset="+off);
+    if(!r.ok) throw new Error("HTTP "+r.status);
+    const j=await r.json(); out.push(...j);
+    if(j.length<1000) return out;
+    off+=1000;
+  }
+}
+/* 何件でもまとめて保存（200件ずつ） */
+async function stSetMany(items){
+  for(let i=0;i<items.length;i+=200){
+    const now=new Date().toISOString();
+    const r=await sbFetch("/rest/v1/kv",{method:"POST",
+      headers:{"Content-Type":"application/json","Prefer":"resolution=merge-duplicates,return=minimal"},
+      body:JSON.stringify(items.slice(i,i+200).map(x=>({key:x.key,value:x.value,updated_at:now})))});
+    if(!r.ok) throw new Error("HTTP "+r.status+" "+(await r.text().catch(()=>"")).slice(0,120));
+  }
+}
+async function stDel(filter){
+  const r=await sbFetch("/rest/v1/kv?"+filter,{method:"DELETE"});
+  if(!r.ok) throw new Error("HTTP "+r.status);
+}
+
+/* ================= ログイン ================= */
+async function loginSubmit(){
+  const email=$("loginMail").value.trim(), pass=$("loginPass").value;
+  if(!email||!pass){ $("loginErr").textContent="メールアドレスとパスワードを入力してください"; return; }
+  $("loginBtn").disabled=true; $("loginErr").textContent="";
+  try{ await doLogin(email,pass); $("login").style.display="none"; await afterLogin(); }
+  catch(e){ $("loginErr").textContent=e.message; }
+  $("loginBtn").disabled=false;
+}
+async function boot(){
+  try{ $("myName").value=localStorage.getItem("chorei-name")||""; }catch(e){}
+  if(await tryRefresh()){ $("login").style.display="none"; await afterLogin(); }
+}
+async function afterLogin(){
+  await reload(false);
+  if(!myName()) setTimeout(()=>{ alert("右上の「名前」に自分の名前を入れてください。\n「確認しました」や書いた人の名前に使います。"); $("myName").focus(); },200);
+}
+function myName(){ return $("myName").value.trim(); }
+function setMyName(v){ try{ localStorage.setItem("chorei-name",v.trim()); }catch(e){} render(); }
+
+/* ================= 読み込み ================= */
+function setStat(t,err){ $("stat").textContent=t; $("stat").className="stat"+(err?" err":""); }
+function showBanner(t){ $("banner").textContent=t; $("banner").style.display=t?"block":"none"; }
+async function reload(manual){
+  setStat("読み込み中…");
+  try{
+    const [p,r]=await Promise.all([stAll("chorei-post:"),stAll("chorei-read:")]);
+    posts=p.map(x=>x.value).filter(v=>v&&v.id);
+    reads={};
+    r.forEach(x=>{ const v=x.value; if(!v||!v.post) return; (reads[v.post]=reads[v.post]||[]).push(v); });
+    lastLoad=Date.now(); showBanner("");
+    setStat("最新 "+new Date().toTimeString().slice(0,5));
+    render();
+  }catch(e){
+    setStat("読み込みエラー",true);
+    showBanner("読み込めませんでした（"+e.message+"）。ネット接続を確認して「最新を読込」を押してください。");
+  }
+}
+document.addEventListener("visibilitychange",()=>{
+  if(document.visibilityState==="visible"&&sbAccess&&Date.now()-lastLoad>60000&&!$("pane-edit").classList.contains("on")) reload(false);
+});
+
+/* ================= 一覧・検索 ================= */
+function ymd(d){ return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
+function today(){ return ymd(new Date()); }
+const WD="日月火水木金土";
+function fmtDate(s){ const d=new Date(s+"T00:00:00"); return isNaN(d)? s : (d.getFullYear()+"/"+(d.getMonth()+1)+"/"+d.getDate()+"("+WD[d.getDay()]+")"); }
+function esc(s){ return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function norm(s){ return String(s??"").normalize("NFKC").toLowerCase(); }
+function terms(){ return norm($("q").value).split(/\s+/).filter(Boolean); }
+function hl(text,ts){
+  let h=esc(text);
+  if(!ts.length) return h;
+  /* NFKCで全角半角をそろえた検索なので、ハイライトは見た目どおりの一致だけにする */
+  const re=new RegExp("("+ts.map(t=>esc(t).replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("|")+")","gi");
+  return h.replace(re,"<mark>$1</mark>");
+}
+function onSearch(){ clearTimeout(searchTm); searchTm=setTimeout(()=>{ shown=PAGE; render(); },200); }
+function renderChips(){
+  const n={"すべて":posts.length}; CATS.forEach(c=>n[c]=0);
+  posts.forEach(p=>{ n[p.cat]=(n[p.cat]||0)+1; });
+  $("chips").innerHTML=["すべて",...CATS].map(c=>
+    `<button class="chip${c===curCat?" on":""}" onclick="setCat('${c}')">${c} <small>${n[c]||0}</small></button>`).join("");
+}
+function setCat(c){ curCat=c; shown=PAGE; render(); }
+function filtered(){
+  const ts=terms(), per=$("period").value, t=today();
+  let from="";
+  if(per!=="all"){
+    const d=new Date(); const back={today:0,week:6,month:29,year:364}[per];
+    d.setDate(d.getDate()-back); from=ymd(d);
+  }
+  return posts.filter(p=>{
+    if(curCat!=="すべて"&&p.cat!==curCat) return false;
+    if(from&&(p.date<from||p.date>t)) return false;
+    if(ts.length){ const hay=norm([p.title,p.body,p.author,p.cat].join("\n")); if(!ts.every(x=>hay.includes(x))) return false; }
+    return true;
+  }).sort((a,b)=> (ts.length?0:(b.pinned?1:0)-(a.pinned?1:0)) || (b.date||"").localeCompare(a.date||"") || (b.created||0)-(a.created||0));
+}
+function render(){
+  renderChips();
+  const list=filtered(), ts=terms(), t=today(), me=myName();
+  $("count").textContent=list.length+" 件"+(ts.length?"（「"+$("q").value.trim()+"」で検索）":"");
+  if(!posts.length){
+    $("list").innerHTML=`<div class="card"><div class="cbody">まだメモがありません。右上の「＋書く」から書くか、「取込・書出」で gamba! のデータを取り込んでください。</div></div>`;
+    $("moreBtn").style.display="none"; return;
+  }
+  $("list").innerHTML=list.slice(0,shown).map(p=>{
+    const rs=(reads[p.id]||[]).slice().sort((a,b)=>(a.at||"").localeCompare(b.at||""));
+    const mine=me&&rs.some(r=>r.name===me);
+    const long=(p.body||"").split("\n").length>6||(p.body||"").length>300;
+    return `<div class="card${p.pinned?" pin":""}${p.date===t?" today":""}" id="c-${p.id}">
+      <div class="chead"><span class="d">${esc(fmtDate(p.date))}</span>
+        <span class="badge c-${esc(p.cat)}">${esc(p.cat)}</span>
+        ${p.pinned?'<span class="badge" style="background:#b4551f;color:#fff">固定</span>':""}
+        ${p.date===t?'<span class="badge" style="background:#2e7d4f;color:#fff">今日</span>':""}
+        <span>${esc(p.author||"")}</span>
+        ${p.src?'<span title="gamba!から取り込み">gamba!</span>':""}
+      </div>
+      ${p.title?`<div class="ctitle">${hl(p.title,ts)}</div>`:""}
+      <div class="cbody${long&&!ts.length?" fold":""}" id="b-${p.id}">${hl(p.body,ts)}</div>
+      ${long&&!ts.length?`<button class="more" onclick="unfold('${p.id}',this)">全部読む</button>`:""}
+      <div class="cfoot">
+        <span class="reads">${rs.length?"確認: <b>"+rs.length+"人</b> "+rs.map(r=>esc(r.name)).join("、"):"まだだれも確認していません"}</span>
+        <button class="chk${mine?" done":""}" onclick="toggleRead('${p.id}')">${mine?"✓ 確認済み":"確認しました"}</button>
+        <span class="ops"><button onclick="editPost('${p.id}')">直す</button><button onclick="delPost('${p.id}')">消す</button></span>
+      </div></div>`;
+  }).join("");
+  $("moreBtn").style.display=list.length>shown?"inline-block":"none";
+}
+function unfold(id,btn){ $("b-"+id).classList.remove("fold"); btn.remove(); }
+function showMore(){ shown+=PAGE; render(); }
+
+/* ================= 確認しました ================= */
+function readKey(pid,name){ return "chorei-read:"+pid+":"+name; }
+async function toggleRead(pid){
+  const me=myName();
+  if(!me){ alert("右上の「名前」に自分の名前を入れてください。"); $("myName").focus(); return; }
+  const rs=reads[pid]||[]; const has=rs.some(r=>r.name===me);
+  try{
+    if(has){
+      await stDel("key=eq."+encodeURIComponent(readKey(pid,me)));
+      reads[pid]=rs.filter(r=>r.name!==me);
+    }else{
+      const v={post:pid,name:me,at:new Date().toISOString()};
+      await stSetMany([{key:readKey(pid,me),value:v}]);
+      reads[pid]=rs.concat([v]);
+    }
+    render();
+  }catch(e){ alert("保存できませんでした: "+e.message); }
+}
+
+/* ================= 書く・直す・消す ================= */
+function showTab(t){
+  ["list","edit","imp"].forEach(x=>{ $("pane-"+x).classList.toggle("on",x===t); $("tb-"+x).classList.toggle("on",x===t); });
+  window.scrollTo(0,0);
+}
+function fillCats(){ $("fCat").innerHTML=CATS.map(c=>`<option>${c}</option>`).join(""); }
+function newPost(){
+  editId=null;
+  $("fDate").value=today(); $("fCat").value="朝礼"; $("fAuthor").value=myName();
+  $("fTitle").value=""; $("fBody").value=""; $("fPin").checked=false; $("editNote").textContent="";
+  showTab("edit"); $("fTitle").focus();
+}
+function editPost(id){
+  const p=posts.find(x=>x.id===id); if(!p) return;
+  editId=id;
+  $("fDate").value=p.date; $("fCat").value=CATS.includes(p.cat)?p.cat:"その他"; $("fAuthor").value=p.author||"";
+  $("fTitle").value=p.title||""; $("fBody").value=p.body||""; $("fPin").checked=!!p.pinned;
+  $("editNote").textContent="（直しています）";
+  showTab("edit");
+}
+function useTemplate(){
+  if($("fBody").value.trim()&&!confirm("いま書いてある本文の下にひな形を足します。よろしいですか？")) return;
+  const d=new Date($("fDate").value+"T00:00:00");
+  if(!$("fTitle").value.trim()&&!isNaN(d)) $("fTitle").value=(d.getMonth()+1)+"/"+d.getDate()+" 朝礼";
+  $("fBody").value=($("fBody").value.trim()?$("fBody").value.trim()+"\n\n":"")+
+    "【今日の予定】\n\n【連絡事項】\n\n【注意・お願い】\n\n【休み・遅刻】\n";
+}
+function newId(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,7); }
+async function savePost(){
+  const date=$("fDate").value, title=$("fTitle").value.trim(), body=$("fBody").value.replace(/\s+$/,"");
+  if(!date){ alert("日付を入れてください。"); return; }
+  if(!title&&!body){ alert("タイトルか本文を書いてください。"); return; }
+  const old=editId?posts.find(x=>x.id===editId):null;
+  const p=Object.assign({},old||{id:newId(),created:Date.now(),src:""},{
+    date,cat:$("fCat").value,author:$("fAuthor").value.trim()||myName(),title,body,pinned:$("fPin").checked,updated:Date.now()});
+  $("saveBtn").disabled=true;
+  try{
+    await stSetMany([{key:"chorei-post:"+p.id,value:p}]);
+    if(old) Object.assign(old,p); else posts.push(p);
+    showTab("list"); render();
+    setStat("保存しました "+new Date().toTimeString().slice(0,5));
+  }catch(e){ alert("保存できませんでした。ネット接続を確認してもう一度押してください。\n"+e.message); }
+  $("saveBtn").disabled=false;
+}
+async function delPost(id){
+  const p=posts.find(x=>x.id===id); if(!p) return;
+  if(!confirm("このメモを消します。元に戻せません。\n\n"+fmtDate(p.date)+"  "+(p.title||(p.body||"").slice(0,30)))) return;
+  try{
+    await stDel("key=eq."+encodeURIComponent("chorei-post:"+id));
+    await stDel("key=like."+encodeURIComponent("chorei-read:"+id+":")+"*").catch(()=>{});
+    posts=posts.filter(x=>x.id!==id); delete reads[id]; render();
+  }catch(e){ alert("消せませんでした: "+e.message); }
+}
+
+/* ================= 取込（gamba! の Excel / CSV） ================= */
+function loadXLSX(){ return new Promise((res,rej)=>{
+  if(window.XLSX) return res();
+  const s=document.createElement("script");
+  s.src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js";
+  s.onload=()=>res(); s.onerror=()=>rej(new Error("Excel読込ライブラリを取得できませんでした。ネット接続を確認してください。"));
+  document.head.appendChild(s);
+}); }
+const ROLES=[["skip","使わない"],["date","日付"],["author","書いた人"],["title","タイトル"],["cat","種類"],["body","本文に入れる"]];
+let imp=null; /* {head:[], rows:[[...]], map:[role]} */
+function guessRole(h){
+  const s=norm(h);
+  if(/(^|[^a-z])id$|^no\.?$|番号$|url|リンク|既読|いいね|コメント|添付|画像|写真|ファイル|更新|ステータス|承認/.test(s)) return "skip";
+  if(/日付|日時|作成日|投稿日|報告日|提出日|date/.test(s)) return "date";
+  if(/投稿者|作成者|報告者|提出者|氏名|名前|社員名|ユーザー|author|user/.test(s)) return "author";
+  if(/タイトル|件名|題名|title|subject/.test(s)) return "title";
+  if(/カテゴリ|種類|分類|テンプレート|日報名|category/.test(s)) return "cat";
+  return "body";
+}
+function decodeText(buf){
+  try{ return new TextDecoder("utf-8",{fatal:true}).decode(buf).replace(/^﻿/,""); }
+  catch(e){ return new TextDecoder("shift_jis").decode(buf); }
+}
+async function impLoad(file){
+  if(!file) return;
+  $("impArea").innerHTML="<p class='help'>読み込み中…</p>";
+  try{
+    await loadXLSX();
+    const buf=await file.arrayBuffer();
+    const wb=/\.csv$/i.test(file.name)? XLSX.read(decodeText(buf),{type:"string",cellDates:true})
+                                      : XLSX.read(buf,{type:"array",cellDates:true});
+    const ws=wb.Sheets[wb.SheetNames[0]];
+    let arr=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:""});
+    arr=arr.filter(r=>r.some(c=>String(c).trim()!==""));
+    if(arr.length<2) throw new Error("表の中身が見つかりませんでした（1行目が見出し、2行目からデータの形にしてください）");
+    const head=arr[0].map((h,i)=>String(h).trim()||("列"+(i+1)));
+    imp={head,rows:arr.slice(1),map:head.map(guessRole),name:file.name};
+    renderImp();
+  }catch(e){ $("impArea").innerHTML=`<p class="banner" style="display:block">読み込めませんでした: ${esc(e.message)}</p>`; }
+}
+function renderImp(){
+  const {head,rows,map}=imp;
+  const ex=i=>{ const r=rows.find(r=>String(r[i]??"").trim()); return r? cellStr(r[i]) : ""; };
+  $("impArea").innerHTML=`
+    <p><b>${esc(imp.name)}</b>：${rows.length} 行あります。それぞれの列を何として取り込むか選んでください（自動で選んであります）。</p>
+    <table class="map"><tr><th>列の見出し</th><th>取り込み方</th><th>中身の例</th></tr>
+    ${head.map((h,i)=>`<tr><td>${esc(h)}</td><td><select onchange="imp.map[${i}]=this.value;renderPrev()">
+      ${ROLES.map(([v,l])=>`<option value="${v}"${map[i]===v?" selected":""}>${l}</option>`).join("")}</select></td>
+      <td class="ex">${esc(ex(i).slice(0,80))}</td></tr>`).join("")}
+    </table>
+    <div class="row2" style="margin-top:10px;align-items:end">
+      <div class="form" style="padding:0;border:none"><label>種類の列がないときの種類</label>
+        <select id="impCat" onchange="renderPrev()">${CATS.map(c=>`<option${c==="朝礼"?" selected":""}>${c}</option>`).join("")}</select></div>
+      <div class="help">「本文に入れる」を複数えらぶと、【見出し】をつけて1つの本文にまとめます。</div>
+    </div>
+    <h3 style="font-size:15px;margin:14px 0 6px">取り込み後の見え方（最初の3件）</h3>
+    <div class="prev" id="impPrev"></div>
+    <div class="acts" style="display:flex;gap:10px;align-items:center;margin-top:10px">
+      <button class="btn" id="impBtn" onclick="impRun()">取り込む</button>
+      <span class="help" id="impNote"></span>
+    </div>`;
+  renderPrev();
+}
+function cellStr(v){
+  if(v instanceof Date) return ymd(v)+(v.getHours()||v.getMinutes()?" "+String(v.getHours()).padStart(2,"0")+":"+String(v.getMinutes()).padStart(2,"0"):"");
+  return String(v??"").trim();
+}
+function parseDate(v){
+  if(v instanceof Date&&!isNaN(v)) return ymd(v);
+  if(typeof v==="number"&&v>20000&&v<80000){ const d=new Date(Math.round((v-25569)*864e5)); return ymd(new Date(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate())); }
+  const s=String(v??"").normalize("NFKC").trim();
+  let m=s.match(/(\d{4})\s*[\/\-.年]\s*(\d{1,2})\s*[\/\-.月]\s*(\d{1,2})/);
+  if(m) return m[1]+"-"+m[2].padStart(2,"0")+"-"+m[3].padStart(2,"0");
+  m=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/); /* 12/9/25 のような米国式 */
+  if(m){ const y=m[3].length===2?"20"+m[3]:m[3]; return y+"-"+m[1].padStart(2,"0")+"-"+m[2].padStart(2,"0"); }
+  return "";
+}
+function rowToPost(r){
+  const {head,map}=imp; const defCat=$("impCat")?$("impCat").value:"朝礼";
+  let date="",author="",title="",cat="";const parts=[];
+  const nBody=map.filter(x=>x==="body").length;
+  map.forEach((role,i)=>{
+    const raw=r[i], s=cellStr(raw); if(!s) return;
+    if(role==="date"&&!date) date=parseDate(raw);
+    else if(role==="author") author=author?author+" "+s:s;
+    else if(role==="title") title=title?title+" "+s:s;
+    else if(role==="cat") cat=s;
+    else if(role==="body") parts.push(nBody>1?"【"+head[i]+"】\n"+s:s);
+  });
+  const c=CATS.find(x=>norm(cat).includes(norm(x)))||defCat;
+  const body=parts.join("\n\n");
+  return {date,author,title,body,cat:c,catRaw:cat};
+}
+function renderPrev(){
+  const ps=imp.rows.slice(0,3).map(rowToPost);
+  $("impPrev").innerHTML=ps.map(p=>`<div class="card"><div class="chead"><span class="d">${esc(p.date?fmtDate(p.date):"⚠日付なし")}</span>
+    <span class="badge c-${esc(p.cat)}">${esc(p.cat)}</span><span>${esc(p.author)}</span></div>
+    ${p.title?`<div class="ctitle">${esc(p.title)}</div>`:""}<div class="cbody fold">${esc(p.body)}</div></div>`).join("");
+}
+/* 同じ行を二重に取り込まないための目印 */
+function fp(p){
+  const s=[p.date,p.author,p.title,p.body].join("\u0001"); let h1=0x811c9dc5,h2=5381;
+  for(let i=0;i<s.length;i++){ const c=s.charCodeAt(i); h1=Math.imul(h1^c,16777619)>>>0; h2=(Math.imul(h2,33)+c)>>>0; }
+  return "g"+h1.toString(36)+h2.toString(36)+s.length.toString(36);
+}
+async function impRun(){
+  const all=imp.rows.map(rowToPost);
+  const have=new Set(posts.map(p=>p.src).filter(Boolean));
+  const noDate=all.filter(p=>!p.date).length;
+  const items=[]; let dup=0, empty=0;
+  const seen=new Set();
+  all.forEach((p,i)=>{
+    if(!p.date) return;
+    if(!p.title&&!p.body){ empty++; return; }
+    const src=fp(p);
+    if(have.has(src)||seen.has(src)){ dup++; return; }
+    seen.add(src);
+    const id="g"+Date.now().toString(36)+"-"+i.toString(36);
+    items.push({key:"chorei-post:"+id,value:{id,date:p.date,cat:p.cat,author:p.author,title:p.title,body:p.body,pinned:false,created:Date.now()+i,updated:Date.now(),src}});
+  });
+  if(!items.length){ alert("新しく取り込むものはありません。"+(dup?"\n（"+dup+"件はもう取り込み済み）":"")+(noDate?"\n（"+noDate+"件は日付が読めませんでした。日付の列を確認してください）":"")); return; }
+  if(!confirm(items.length+" 件を取り込みます。"+(dup?"\n取り込み済みで飛ばす: "+dup+"件":"")+(noDate?"\n日付が読めず飛ばす: "+noDate+"件":"")+(empty?"\n中身が空で飛ばす: "+empty+"件":"")+"\n\nよろしいですか？")) return;
+  $("impBtn").disabled=true; $("impNote").textContent="保存中…";
+  try{
+    await stSetMany(items);
+    $("impNote").textContent=items.length+" 件取り込みました。";
+    await reload(false);
+    alert(items.length+" 件取り込みました。「一覧・検索」で見られます。");
+  }catch(e){ $("impNote").textContent=""; alert("途中で保存できなくなりました: "+e.message+"\nもう一度「取り込む」を押すと、残りだけ取り込みます。"); await reload(false); }
+  $("impBtn").disabled=false;
+}
+
+/* ================= 書き出し ================= */
+function exportCsv(){
+  if(!posts.length){ alert("メモがありません。"); return; }
+  const q=s=>'"'+String(s??"").replace(/"/g,'""')+'"';
+  const rows=[["日付","種類","書いた人","タイトル","本文","固定","確認した人"]];
+  posts.slice().sort((a,b)=>(a.date||"").localeCompare(b.date||"")).forEach(p=>
+    rows.push([p.date,p.cat,p.author,p.title,p.body,p.pinned?"○":"",(reads[p.id]||[]).map(r=>r.name).join("、")]));
+  const blob=new Blob(["﻿"+rows.map(r=>r.map(q).join(",")).join("\r\n")],{type:"text/csv"});
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob);
+  a.download="朝礼メモ_"+today()+".csv"; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+}
+
+fillCats();
+boot();
+</script>
+</body>
+</html>
