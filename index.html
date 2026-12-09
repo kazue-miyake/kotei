@@ -226,7 +226,7 @@ table.costT td.muted{color:var(--mut)}
 <body>
 <div class="app">
 <div class="topbar">
-  <h1>製造工程表</h1><span class="sub">盛付スケジュール管理 v27.9 原価管理</span>
+  <h1>製造工程表</h1><span class="sub">盛付スケジュール管理 v28.0 原価管理</span>
   <span class="savestat" id="saveStat"></span>
   <button class="btn" id="btnLogout" style="font-size:11px;padding:3px 8px;border-color:#8fa5c0;color:#cfd9e6;background:transparent">ログアウト</button>
   <div class="tabs">
@@ -2054,9 +2054,17 @@ async function importSikomi(buf,fname){
     newRows.sort(cmpRows); /* 残り=別注: 人数少ない順→白→番号順 */
     const all=[...ryuYu,...ryuHi];
     /* 平日の朝に作る日替わり分。ハンバーグは2026-11からアボカドのハンバーグ弁当(A-14) */
-    if(!hol){ all.push(dayNote(fixedRow("アボカドのハンバーグ弁当","13","")), dayNote(fixedRow("金賞唐揚げ弁当","5",""))); }
+    if(!hol){ all.push(dayNote(fixedRow("金賞唐揚げ弁当","5",""))); }
     all.push(...kin198,...k397,...k398);
     if(!hol) all.push(dayNote(fixedRow("weekly/ピラフ/のし","5","")));  /* 大御所唐揚げ単品(398)の下 */
+    if(!hol){
+      /* アボカドのハンバーグ弁当は6人で盛るので、weeklyより下の「6人の商品」のいちばん上に入れる
+         (別注は人数の少ない順に並んでいるので、6人以上の最初の商品の手前) */
+      const avo=dayNote(fixedRow("アボカドのハンバーグ弁当","13",""));
+      avo.ppl="6";
+      const pos=newRows.findIndex(r=>sikomiSortKey(r)[0]>=6);
+      newRows.splice(pos<0?newRows.length:pos,0,avo);
+    }
     all.push(...newRows);
     if(!hol){
       all.push(fixedRow("日替わり準備","","","5"), fixedRow("プチ","","","5"));
