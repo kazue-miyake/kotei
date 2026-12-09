@@ -226,7 +226,7 @@ table.costT td.muted{color:var(--mut)}
 <body>
 <div class="app">
 <div class="topbar">
-  <h1>製造工程表</h1><span class="sub">盛付スケジュール管理 v27.8 原価管理</span>
+  <h1>製造工程表</h1><span class="sub">盛付スケジュール管理 v27.9 原価管理</span>
   <span class="savestat" id="saveStat"></span>
   <button class="btn" id="btnLogout" style="font-size:11px;padding:3px 8px;border-color:#8fa5c0;color:#cfd9e6;background:transparent">ログアウト</button>
   <div class="tabs">
@@ -443,6 +443,7 @@ const FIX_MIN = {
   /* 2026-11-18〜 唐揚げカップの数が変わったので時間を見直した値 */
   "留置昼":"4", "留置夕":"4",
   "ﾊﾝﾊﾞｰｸﾞ弁当":"3", "ハンバーグ弁当":"3",
+  "アボカドのハンバーグ弁当":"3", "A-14":"3",  /* v27.8で平日朝の日替わりがこれに変わったのに抜けていた(ハンバーグと同じ3分) */
   "198":"5",   /* 金賞唐揚げ弁当 */
   "397":"6",   /* 金賞唐揚げ 単品5個入(カップ) */
   "398":"6",   /* 大御所唐揚げ 単品5個入(カップ・塩) */
@@ -1566,7 +1567,7 @@ function normName(s){
     .replace(/[齊齋斎]/g,"斉").replace(/髙/g,"高").replace(/[﨑嵜]/g,"崎")
     .replace(/[邊邉]/g,"辺").replace(/[澤]/g,"沢").replace(/[濱]/g,"浜")
     .replace(/[德]/g,"徳").replace(/[瀨]/g,"瀬").replace(/[莊]/g,"荘")
-    .replace(/[\s　]/g,"");
+    .replace(/\s/g,"");
 }
 /* 担当セルに打った名前を、メンバー登録の表記にそろえる(斎藤→斉藤、ﾛｰｽﾞ→ローズ)。
    登録に無い名前はそのまま使える */
@@ -1575,7 +1576,7 @@ function toMemberName(v){
   const n=normName(s);
   return members.find(m=>normName(m)===n)||s;
 }
-function zen2han(s){ return String(s??"").replace(/[Ａ-Ｚａ-ｚ０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)).replace(/／/g,"/").replace(/[\s　]/g,""); }
+function zen2han(s){ return String(s??"").replace(/[Ａ-Ｚａ-ｚ０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)).replace(/／/g,"/").replace(/\s/g,""); }
 /* セルの記号 → 役割。null=その日は入れない */
 function cellToRole(v,name){
   const s=zen2han(v).trim();
@@ -1771,32 +1772,209 @@ const KEN_CUST=["ブケトーカイ","もくせい会館","グランヒルズ"];
 const JP_HOL=new Set(["2026-01-01","2026-01-12","2026-02-11","2026-02-23","2026-03-20","2026-04-29","2026-05-03","2026-05-04","2026-05-05","2026-05-06","2026-07-20","2026-08-11","2026-09-21","2026-09-22","2026-09-23","2026-10-12","2026-11-03","2026-11-23",
 "2027-01-01","2027-01-11","2027-02-11","2027-02-23","2027-03-21","2027-03-22","2027-04-29","2027-05-03","2027-05-04","2027-05-05","2027-07-19","2027-08-11","2027-09-20","2027-09-23","2027-10-11","2027-11-03","2027-11-23"]);
 function isHolExt(ds){ const [y,m,d]=ds.split("-").map(Number); const w=new Date(y,m-1,d).getDay(); return w===0||w===6||JP_HOL.has(ds); }
-/* 引用符・セル内改行に対応した簡易CSVパーサ */
+/* ===== 仕込み表CSVの読み取り =====
+   実物のCSVの仕様(2026-12確認):
+   ・1行目はタイトル行、2行目がヘッダー。列はヘッダー名で対応づける(位置は使わない)
+   ・備考欄にセル内改行が入る → 引用符対応のパーサで読む(行で split しない)
+   ・商品名は固定長で切れ、全角スペース埋めもある → 突合には使わない。商品Noで商品マスターと突合
+   ・商品名が【計】【総計】の行は明細から除外し、検算にだけ使う
+   ・単価・数量が空白だけの行がある → 数量は空白を除いてから数値化(空白=0)
+   ・同じ商品Noの行は数量を合算して工程表の1行にする */
+/* RFC4180準拠のCSVパーサ。引用符は欄の先頭にあるときだけ特別扱い。
+   セル内改行・"" のエスケープに対応。各行に .line(CSVの何行目から始まるか)を付ける */
 function parseCSV(text){
-  const out=[]; let row=[], f="", q=false;
+  text=String(text||"").replace(/^\uFEFF/,"");
+  const out=[]; let row=[], f="", q=false, fieldStart=true, line=1, rowLine=1;
+  const endRow=()=>{ row.push(f); f=""; if(row.some(x=>String(x).trim())){ row.line=rowLine; out.push(row); } row=[]; fieldStart=true; };
   for(let i=0;i<text.length;i++){ const c=text[i];
-    if(q){ if(c==='"'){ if(text[i+1]==='"'){ f+='"'; i++; } else q=false; } else f+=c; }
-    else if(c==='"') q=true;
-    else if(c===","){ row.push(f); f=""; }
-    else if(c==="\n"||c==="\r"){ if(c==="\r"&&text[i+1]==="\n") i++;
-      row.push(f); f=""; if(row.some(x=>x.trim())) out.push(row); row=[]; }
-    else f+=c;
+    if(q){
+      if(c==='"'){ if(text[i+1]==='"'){ f+='"'; i++; } else q=false; }
+      else{ if(c==="\n"||(c==="\r"&&text[i+1]!=="\n")) line++; f+=c; } /* セル内改行もそのまま値に入れる */
+      continue;
+    }
+    if(c==='"'&&fieldStart){ q=true; fieldStart=false; continue; }
+    if(c===","){ row.push(f); f=""; fieldStart=true; continue; }
+    if(c==="\n"||c==="\r"){ if(c==="\r"&&text[i+1]==="\n") i++; endRow(); line++; rowLine=line; continue; }
+    f+=c; fieldStart=false;
   }
-  row.push(f); if(row.some(x=>x.trim())) out.push(row);
+  if(f!==""||row.length) endRow();
   return out;
+}
+/* 全角→半角・空白除去(全角スペース含む) */
+const nkS=v=>String(v??"").normalize("NFKC").replace(/\s+/g,"");
+/* 数量・単価: 空白(全角含む)とカンマを除いてから数値化。空白だけ→0 / 数字でない→null */
+function sikomiNum(v){
+  const t=nkS(v).replace(/,/g,"");
+  if(t==="") return 0;
+  return /^-?\d+(\.\d+)?$/.test(t)? Number(t) : null;
+}
+/* 商品No: 全角→半角・空白除去 */
+const sikomiCode=v=>nkS(v);
+/* 商品Noで商品マスターを引く(完全一致 → 数字だけの番号は先頭の0を無視) */
+function findMstByCode(code){
+  const c=sikomiCode(code); if(!c) return null;
+  const hit=master.find(m=>sikomiCode(m.code)===c); if(hit) return hit;
+  if(/^\d+$/.test(c)){ const z=c.replace(/^0+/,"")||"0";
+    return master.find(m=>{ const mc=sikomiCode(m.code); return /^\d+$/.test(mc)&&(mc.replace(/^0+/,"")||"0")===z; })||null; }
+  return null;
+}
+/* ヘッダー名 → 列番号。名前の揺れ(全角/半角・空白・Noの書き方)は吸収する */
+const SIKOMI_HEAD={
+  date:["納品日","配達日","納入日","製造日","日付","お届け日","届け日"],
+  code:["商品NO","商品番号","商品コード","商品CD","品番"],
+  name:["商品名","品名"],
+  qty :["数量","食数","注文数"],
+  price:["単価"],
+  cust:["届け先","届先","お届け先","納品先","配達先","得意先","得意先名","顧客名","お客様名"],
+  time:["配達時間","納品時間","お届け時間","時間","時刻"],
+};
+function sikomiHeadKey(h){ return nkS(h).toUpperCase().replace(/[.．№]/g,"NO").replace(/NO+/g,"NO"); }
+function mapSikomiHeader(hdr){
+  const keys=hdr.map(sikomiHeadKey), col={};
+  for(const [k,al] of Object.entries(SIKOMI_HEAD)){
+    const alk=al.map(sikomiHeadKey);
+    let ix=keys.findIndex(h=>alk.includes(h));                       /* 完全一致を優先 */
+    if(ix<0) ix=keys.findIndex(h=>h&&alk.some(a=>h.includes(a)));    /* 「商品No.」「数量(個)」など */
+    col[k]=ix;
+  }
+  /* 備考・メモ系の列(検体の指示・メモの取り出しに使う)。複数あってよい */
+  col.memo=keys.map((h,i)=>/備考|メモ|コメント|摘要|指示|条件|注意/.test(h)?i:-1).filter(i=>i>=0);
+  return col;
+}
+const SIKOMI_DATE_RE=/^(\d{4})[\/\-.年](\d{1,2})[\/\-.月](\d{1,2})日?/;
+function sikomiDate(v){ const m=nkS(v).match(SIKOMI_DATE_RE); return m? m[1]+"-"+m[2].padStart(2,"0")+"-"+m[3].padStart(2,"0") : ""; }
+/* CSVテキスト → 集計結果とレポート(画面・保存には触らない純粋な関数) */
+function readSikomiCSV(text){
+  const rows=parseCSV(text);
+  if(rows.length<2) throw new Error("CSVの行が足りません(1行目タイトル・2行目ヘッダーのはず)");
+  /* 2行目がヘッダー。念のため、商品No・数量の列が見つからなければ先頭5行から探す */
+  let hi=1, col=mapSikomiHeader(rows[1]);
+  if(col.code<0||col.qty<0){
+    for(let i=0;i<Math.min(5,rows.length);i++){ const c=mapSikomiHeader(rows[i]); if(c.code>=0&&c.qty>=0){ hi=i; col=c; break; } }
+  }
+  const header=rows[hi].map(h=>String(h).trim());
+  const miss=[["code","商品No"],["name","商品名"],["qty","数量"]].filter(([k])=>col[k]<0).map(x=>x[1]);
+  if(miss.length) throw new Error("ヘッダーに「"+miss.join("」「")+"」の列が見つかりません。\nCSVの"+(hi+1)+"行目のヘッダー: "+header.join(" | "));
+  const title=rows.slice(0,hi).map(r=>r.filter(x=>String(x).trim()).join(" ")).join(" / ");
+  const cell=(f,k)=> col[k]>=0? String(f[col[k]]??"") : "";
+  /* 日付列が見つからないときは、明細の1行目で日付に見える列を使う */
+  if(col.date<0){ const d0=rows.slice(hi+1).find(f=>sikomiCode(cell(f,"code")));
+    if(d0) col.date=d0.findIndex(x=>sikomiDate(x)); }
+  const rep={ title, header, headerLine:rows[hi].line, csvTotal:null, csvTotalCount:0,
+    readSum:0, lineCount:0, toKotei:0, exclSum:0, kentaiAdd:0,
+    keiChecks:0, keiNg:[], noMst:new Map(), excluded:[], badQty:[] };
+  const prods=new Map(), dates=new Set();
+  let gSum=0, gCodes=new Set(), oriSeq=0;
+  for(const f of rows.slice(hi+1)){
+    const ln=f.line;
+    const nameRaw=cell(f,"name"), nameK=nkS(nameRaw);
+    const code=sikomiCode(cell(f,"code"));
+    if(nameK==="【計】"){ /* 検算だけ: 直前の【計】からの明細の合計と比べる */
+      const v=sikomiNum(cell(f,"qty")); rep.keiChecks++;
+      if(v!=null&&v!==gSum) rep.keiNg.push({line:ln,codes:[...gCodes].join(","),sum:gSum,kei:v});
+      rep.excluded.push({line:ln,reason:"【計】(検算のみ)",code,name:"【計】",qty:v});
+      gSum=0; gCodes=new Set(); continue;
+    }
+    if(nameK==="【総計】"){
+      const v=sikomiNum(cell(f,"qty")); rep.csvTotal=v; rep.csvTotalCount++;
+      rep.excluded.push({line:ln,reason:"【総計】(検算のみ)",code,name:"【総計】",qty:v});
+      gSum=0; gCodes=new Set(); continue;
+    }
+    const nameDisp=String(nameRaw).replace(/\s+$/,"").replace(/^\s+/,"");
+    if(!code){ rep.excluded.push({line:ln,reason:"商品Noが空",code:"",name:nameDisp,qty:cell(f,"qty").trim()}); continue; }
+    const qty=sikomiNum(cell(f,"qty"));
+    if(qty==null){ rep.badQty.push({line:ln,code,name:nameDisp,val:cell(f,"qty")});
+      rep.excluded.push({line:ln,reason:"数量が数字でない「"+cell(f,"qty").trim()+"」",code,name:nameDisp,qty:null}); continue; }
+    const ds=col.date>=0? sikomiDate(f[col.date]) : ""; if(ds) dates.add(ds);
+    rep.readSum+=qty; rep.lineCount++; gSum+=qty; gCodes.add(code);
+    /* 商品名はマスター(商品Noで突合)を正とし、CSVの切れた名前は表示の予備にだけ使う */
+    const m=findMstByCode(code), mname=m? String(m.name||"").trim() : "";
+    const judge=mname||nameDisp;
+    if(SIKOMI_EXCL.some(x=>judge.includes(x))){
+      rep.exclSum+=qty;
+      rep.excluded.push({line:ln,reason:"調理場盛付・検体(工程表に入れない商品)",code,name:judge,qty}); continue;
+    }
+    const cust=cell(f,"cust").trim();
+    const memos=col.memo.map(i=>String(f[i]??"").trim()).filter(Boolean);
+    const ryuchi=judge.includes("留置");
+    const ryu=ryuchi? (judge.includes("夕")?"夕":"昼") : "";
+    const ori= code==="375";
+    /* 同じ商品Noは合算。留置は昼・夕でまとめ、折詰(375)は中身が毎回違うので行ごと */
+    const key= ryuchi? "留置"+ryu : (ori? "375#"+(++oriSeq) : code);
+    if(!prods.has(key)) prods.set(key,{code,name:nameDisp,mname,qty:0,ken:0,ryuchi,ryu,ori,cust,qs:[],kentai:false,times:new Set(),memos:new Set(),lines:[]});
+    const p=prods.get(key);
+    p.qty+=qty; if(qty) p.qs.push(qty); p.lines.push(ln);
+    if(memos.some(x=>x.includes("検体"))) p.kentai=true; /* 「検体1つ付ける」→検食を作って社内保管=食数+1 */
+    if(KEN_CUST.some(x=>cust.includes(x))) p.ken++;
+    const tm=cell(f,"time").trim(); if(tm) p.times.add(tm);
+    /* メモは「検体」の指示以外の備考。セル内改行は空白にする */
+    for(const x of memos) if(!/^検体/.test(x)) p.memos.add(x.replace(/[\r\n]+/g," ").replace(/\s+/g," ").trim());
+    if(!ryuchi&&!m){ const nm=rep.noMst.get(code)||{code,name:nameDisp,qty:0}; nm.qty+=qty; rep.noMst.set(code,nm); }
+  }
+  /* 数量0(空白だけ)の商品は工程表に入れない */
+  for(const [k,p] of [...prods]){ if(p.qty===0&&!p.kentai){ prods.delete(k);
+    rep.excluded.push({line:p.lines.join(","),reason:"数量が空白/0",code:p.code,name:p.mname||p.name,qty:0}); } }
+  for(const p of prods.values()){ rep.toKotei+=p.qty; if(p.kentai) rep.kentaiAdd++; }
+  rep.totalOk= rep.csvTotal!=null && rep.csvTotal===rep.readSum;
+  rep.excluded.sort((a,b)=>parseInt(a.line,10)-parseInt(b.line,10));
+  return {prods,dates,rep};
+}
+/* 取込レポート(文字) */
+function sikomiReportText(ds,rep,res){
+  const L=[];
+  L.push("■ 仕込み表CSV 取込レポート "+ds);
+  if(rep.title) L.push("CSV: "+rep.title);
+  L.push("");
+  L.push("【総計の照合】");
+  if(rep.csvTotal==null) L.push("  ⚠ CSVに【総計】の行がありません(照合できません)");
+  else L.push("  "+(rep.totalOk?"✓ 一致":"⚠ 不一致")+"  CSVの【総計】 "+rep.csvTotal+" / 取込んだ明細の合計 "+rep.readSum+(rep.totalOk?"":"(差 "+(rep.readSum-rep.csvTotal)+")"));
+  if(rep.csvTotalCount>1) L.push("  ※【総計】の行が"+rep.csvTotalCount+"行あります。最後の行の値で照合しました");
+  L.push("  内訳: 工程表へ "+rep.toKotei+" ／ 工程表に入れない商品 "+rep.exclSum+(rep.kentaiAdd?" ／ 検体の+1 を"+rep.kentaiAdd+"品目に追加":""));
+  L.push("  明細 "+rep.lineCount+"行 → 工程表 "+(res? res.items : "-")+"品目(同じ商品Noは合算)");
+  L.push("  【計】の検算: "+rep.keiChecks+"か所"+(rep.keiNg.length?" うち不一致 "+rep.keiNg.length+"か所":" すべて一致"));
+  for(const k of rep.keiNg) L.push("    ⚠ "+k.line+"行目の【計】 "+k.kei+" ≠ 明細の合計 "+k.sum+"(商品No "+k.codes+")");
+  L.push("");
+  L.push("【マスター未登録の商品No】"+(rep.noMst.size? rep.noMst.size+"件" : "なし"));
+  for(const x of rep.noMst.values()) L.push("  "+x.code+"  "+x.name+"  数量"+x.qty);
+  if(rep.noMst.size) L.push("  → 商品マスターに番号を登録すると秒数・人数・正式な商品名が自動で付きます");
+  L.push("");
+  const ex=rep.excluded.filter(e=>!/^【計】/.test(e.reason));
+  const keiN=rep.excluded.length-ex.length;
+  L.push("【除外した行】"+rep.excluded.length+"行(【計】"+keiN+"行は検算のみに使用・一覧は省略)");
+  for(const e of ex) L.push("  "+e.line+"行目  "+e.reason+"  "+(e.code?e.code+" ":"")+(e.name||"")+(e.qty!=null&&e.qty!==""?"  数量"+e.qty:""));
+  if(res&&res.msg){ L.push(""); L.push("【工程表への反映】"); L.push(res.msg); }
+  return L.join("\n");
+}
+function showSikomiReport(text,bad){
+  let dlg=document.getElementById("sikomiRep");
+  if(!dlg){
+    dlg=document.createElement("dialog"); dlg.id="sikomiRep";
+    dlg.style.cssText="max-width:860px;width:92vw;border:1px solid var(--line);border-radius:8px;padding:0";
+    dlg.innerHTML='<div style="background:var(--navy);color:#fff;padding:8px 14px;font-weight:700" id="sikomiRepH">仕込み表CSV 取込レポート</div>'+
+      '<pre id="sikomiRepT" style="margin:0;padding:12px 14px;max-height:65vh;overflow:auto;white-space:pre-wrap;font-size:13px;line-height:1.5"></pre>'+
+      '<div style="padding:8px 14px;display:flex;gap:8px;justify-content:flex-end;border-top:1px solid var(--line)">'+
+      '<button class="btn" id="sikomiRepCopy">コピー</button><button class="btn pri" id="sikomiRepOk">閉じる</button></div>';
+    document.body.appendChild(dlg);
+    dlg.querySelector("#sikomiRepOk").onclick=()=>dlg.close();
+    dlg.querySelector("#sikomiRepCopy").onclick=()=>{ try{ navigator.clipboard.writeText(dlg.querySelector("#sikomiRepT").textContent); }catch(e){} };
+  }
+  dlg.querySelector("#sikomiRepT").textContent=text;
+  dlg.querySelector("#sikomiRepH").style.background= bad? "var(--accent)" : "var(--navy)";
+  return new Promise(res=>{ dlg.addEventListener("close",()=>res(),{once:true}); dlg.showModal(); });
 }
 function mstByName(n){ return master.find(x=>String(x.name).trim()===n)||null; }
 function sikomiRowObj(p){ /* 集計済み商品 → 工程表の行 */
   const r=blankRow();
-  const m=p.ryuchi? (mstByName("留置"+p.ryu)||master.find(x=>String(x.name).includes("留置"+p.ryu))||null) : findByCode(p.code);
-  r.code=p.ryuchi? (m?String(m.code):"") : p.code;
+  /* 商品Noで突合(CSVの商品名は固定長で切れるので使わない)。留置は昼・夕の行にまとめる */
+  const m=p.ryuchi? (mstByName("留置"+p.ryu)||master.find(x=>String(x.name).includes("留置"+p.ryu))||null) : findMstByCode(p.code);
+  r.code=p.ryuchi? (m?String(m.code):"") : (m? String(m.code).trim() : p.code);
   r.name=p.ryuchi? "留置"+p.ryu : (m? m.name : p.name);
   r.sym=m? (m.sym||"") : "";
   r.qty=String(p.qty); r.ken=p.ken? String(p.ken):"";
   r.sec=m&&m.sec!==""&&m.sec!=null? String(m.sec):"";
   r.rice=m? (m.rice||"白"):""; r.ppl=m&&m.ppl!==""&&m.ppl!=null? String(m.ppl):"";
   /* 所要時間(切上分)を固定する商品は FIX_MIN から入れる(毎回手で直していたぶん) */
-  const fx = p.ryuchi? FIX_MIN["留置"+p.ryu] : FIX_MIN[String(p.code).trim()];
+  const fx = p.ryuchi? FIX_MIN["留置"+p.ryu] : (FIX_MIN[String(r.code).trim()]||FIX_MIN[r.name]);
   if(fx) r.min=fx;
   r.note=p.note||"";
   if(p.orikey) r.impKey=p.orikey; /* 折詰(375)は行ごとに管理 */
@@ -1821,53 +1999,24 @@ function fixedRow(nm,q,min,ppl2){ /* 型に毎日入る固定行 */
   return r;
 }
 function dayNote(r){ r.note="表で確認"; return r; }
-async function importSikomi(buf){
-  const text=new TextDecoder("shift_jis").decode(buf);
-  const rows=parseCSV(text);
-  /* データ行を集計。折詰(375)は内容が毎回違うので行ごと、留置は昼・夕で合算、他は商品Noごと */
-  const prods=new Map(); const dates=new Set(); const warns=[]; const noMst=new Set();
-  let gSum=0, gKey=null, lastKey=null, oriSeq=0;
-  const flushChk=(calc)=>{
-    if(gKey!=null&&calc!=null){
-      if(gSum!==calc) warns.push(gKey+": 行の合計"+gSum+"と【計】"+calc+"が不一致"+(lastKey?"(【計】を採用)":""));
-      /* 【計】はシステム計算値なので正とする(壊れた行があっても食数は正しく入る) */
-      if(lastKey&&prods.has(lastKey)){ const p=prods.get(lastKey);
-        p.calc=(p.calc||0)+calc; }
-    }
-    gSum=0; gKey=null;
-  };
-  for(const f of rows){
-    const name=(f[3]||"").trim();
-    if(name==="【計】"){ flushChk(parseInt(f[5],10)); continue; }
-    if(name==="【総計】"){ gSum=0; gKey=null; continue; }
-    if(!/^\d{4}\/\d{1,2}\/\d{1,2}$/.test((f[0]||"").trim())) continue; /* タイトル・見出し行 */
-    const [y,mo,dd]=f[0].trim().split("/").map(Number);
-    dates.add(y+"-"+String(mo).padStart(2,"0")+"-"+String(dd).padStart(2,"0"));
-    const code=(f[2]||"").trim(), qty=parseInt(f[5],10)||0, cust=(f[6]||"").trim();
-    const jou=(f[8]||"").trim(), kon=(f[9]||"").trim();
-    if(gKey!==null&&gKey!==code+" "+name) flushChk(null);
-    gKey=code+" "+name; gSum+=qty;
-    if(SIKOMI_EXCL.some(x=>name.includes(x))){ lastKey=null; continue; } /* 除外商品の【計】も無視するため */
-    const ryuchi=name.includes("留置");
-    const ryu=ryuchi? (name.includes("夕")?"夕":"昼") : "";
-    const ori= code==="375";
-    const key= ryuchi? "留置"+ryu : (ori? "375#"+(++oriSeq) : code);
-    lastKey= ori? null : key; /* 折詰は行ごとに分けるので【計】の置き換え対象外 */
-    if(!prods.has(key)) prods.set(key,{code,name,qty:0,ken:0,ryuchi,ryu,ori,cust,qs:[],kentai:false,times:new Set(),memos:new Set()});
-    const p=prods.get(key);
-    p.qty+=qty; p.qs.push(qty);
-    if(jou.includes("検体")) p.kentai=true; /* 「検体1つ付ける」→検食を作って社内保管=食数+1 */
-    if(KEN_CUST.some(x=>cust.includes(x))) p.ken++;
-    if((f[7]||"").trim()) p.times.add(f[7].trim());
-    if(kon) p.memos.add(kon.replace(/[\r\n]+/g," "));
-  }
-  if(!prods.size){ alert("このCSVから商品が読み取れませんでした。お弁当システムの仕込一覧CSV(998出力)をそのまま選んでください。"); return; }
+/* CSVのバイト列 → 文字列。お弁当システムの出力はShift_JIS。UTF-8(BOM付き含む)で保存し直したものも読める */
+function decodeSikomi(buf){
+  const u=new Uint8Array(buf);
+  if(u[0]===0xEF&&u[1]===0xBB&&u[2]===0xBF) return new TextDecoder("utf-8").decode(u);
+  try{ return new TextDecoder("utf-8",{fatal:true}).decode(u); }catch(e){}
+  return new TextDecoder("shift_jis").decode(u);
+}
+async function importSikomi(buf,fname){
+  const {prods,dates,rep}=readSikomiCSV(decodeSikomi(buf));
+  if(!prods.size){ await showSikomiReport("このCSVから工程表に入れる商品が読み取れませんでした。\nお弁当システムの仕込一覧CSV(998出力)をそのまま選んでください。\n\n"+sikomiReportText("(日付不明)",rep,null),true); return; }
+  if(!dates.size){ alert("CSVから日付が読み取れませんでした(ヘッダー: "+rep.header.join(" | ")+")"); return; }
   if(dates.size>1){ alert("複数の日付が混ざったCSVです("+[...dates].join(", ")+")。1日分ずつ出力したCSVを使ってください。"); return; }
   const ds=[...dates][0];
-  if(!confirm(ds+" 分の仕込み表として取り込みます("+prods.size+"品目)。よろしいですか?")) return;
-  /* 集計 → 工程表の行へ */
+  let cmsg=(fname?fname+"\n":"")+ds+" 分の仕込み表として取り込みます("+prods.size+"品目)。";
+  if(!rep.totalOk) cmsg+="\n\n⚠ "+(rep.csvTotal==null?"CSVに【総計】がありません":"CSVの【総計】"+rep.csvTotal+"と明細の合計"+rep.readSum+"が合いません")+"。取込後のレポートで確認してください。";
+  if(!confirm(cmsg+"\nよろしいですか?")) return;
+  /* 集計 → 工程表の行へ(食数は明細の合計。【計】【総計】は検算だけに使う) */
   const newRows=[...prods.values()].map(p=>{
-    if(p.calc!=null&&p.calc!==p.qty) p.qty=p.calc; /* 【計】優先 */
     if(p.kentai) p.qty+=1; /* 検体分 */
     const parts=[];
     if(p.qs.length>1||p.kentai) parts.push(p.qs.join("+")+(p.kentai?"+1":"")); /* 注文の内訳(末尾+1=検体) */
@@ -1878,9 +2027,9 @@ async function importSikomi(buf){
     const r=sikomiRowObj(p);
     const qn=parseInt(r.qty,10);
     if(isFinite(qn)&&qn>0&&qn<=9) r.note=("【並べ候補】"+(r.note||"")).trim(); /* 9個以下は「並べ」作業の候補 */
-    if(!p.ryuchi&&!findByCode(p.code)) noMst.add(p.code+" "+p.name);
     return r;
   });
+  const newRows0=newRows.slice(); /* レポート用(下の組み立てで newRows から抜いていくため) */
   const cmpRows=(a,b)=>{ const ka=sikomiSortKey(a),kb=sikomiSortKey(b);
     return ka[0]-kb[0]||ka[1]-kb[1]||String(a.code).localeCompare(String(b.code)); };
   /* 既存データの読み込み */
@@ -1966,14 +2115,14 @@ async function importSikomi(buf){
   }
   if(!(await stSet("kotei-day:"+ds,dd2))){ alert("保存に失敗しました。"); return; }
   await refreshSaved();
-  let msg=ds+" に取り込みました。\n商品: "+(added+upd+kept+same)+"品目";
+  let msg="商品: "+(added+upd+kept+same)+"品目";
   if(added) msg+="(新規"+added+")"; if(upd) msg+=" 食数更新"+upd; if(kept) msg+=" 手修正のまま"+kept; if(del) msg+=" 削除"+del;
-  const tot=[...prods.values()].reduce((s,p)=>s+p.qty,0);
-  msg+="\n総食数: "+tot;
-  if(noMst.size) msg+="\nマスターに番号が無い商品: "+[...noMst].join("、")+"\n→ 商品マスターに番号を登録すると秒数・人数が自動で付きます。";
-  if(warns.length) msg+="\n検算の注意: "+warns.join(" / ");
-  if(ds===curDate){ await loadDay(curDate,{silent:true}); alert(msg); }
-  else{ alert(msg); if(confirm(ds+" を開きますか?")) await loadDay(ds); }
+  const tot=newRows0.reduce((s,r)=>s+(parseInt(r.qty,10)||0),0);
+  msg+="\n工程表に入れた食数: "+tot+(rep.kentaiAdd?"(検体+"+rep.kentaiAdd+"を含む)":"");
+  const bad=!rep.totalOk||rep.keiNg.length>0||rep.noMst.size>0||rep.badQty.length>0;
+  const txt=sikomiReportText(ds,rep,{items:newRows0.length,msg});
+  if(ds===curDate){ await loadDay(curDate,{silent:true}); await showSikomiReport(txt,bad); }
+  else{ await showSikomiReport(txt,bad); if(confirm(ds+" を開きますか?")) await loadDay(ds); }
 }
 
 /* ================= 原価管理 ================= */
@@ -2287,7 +2436,7 @@ $("btnSikomi").onclick=()=>$("sikomiFile").click();
 $("sikomiFile").addEventListener("change",async e=>{
   const fl=[...e.target.files]; e.target.value="";
   for(const f of fl){ /* 複数選択で数日分まとめて取込できる(1ファイル=1日) */
-    try{ await importSikomi(await f.arrayBuffer()); }
+    try{ await importSikomi(await f.arrayBuffer(),f.name); }
     catch(err){ alert(f.name+" を取り込めませんでした: "+((err&&err.message)||err)); setStat("取込エラー",true); }
   }
 });
