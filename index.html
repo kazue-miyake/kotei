@@ -226,7 +226,7 @@ table.costT td.muted{color:var(--mut)}
 <body>
 <div class="app">
 <div class="topbar">
-  <h1>製造工程表</h1><span class="sub">盛付スケジュール管理 v28.0 原価管理</span>
+  <h1>製造工程表</h1><span class="sub">盛付スケジュール管理 v28.1 原価管理</span>
   <span class="savestat" id="saveStat"></span>
   <button class="btn" id="btnLogout" style="font-size:11px;padding:3px 8px;border-color:#8fa5c0;color:#cfd9e6;background:transparent">ログアウト</button>
   <div class="tabs">
@@ -1843,6 +1843,21 @@ function mapSikomiHeader(hdr){
 }
 const SIKOMI_DATE_RE=/^(\d{4})[\/\-.年](\d{1,2})[\/\-.月](\d{1,2})日?/;
 function sikomiDate(v){ const m=nkS(v).match(SIKOMI_DATE_RE); return m? m[1]+"-"+m[2].padStart(2,"0")+"-"+m[3].padStart(2,"0") : ""; }
+/* 税率だけ違う同じ商品(商品名・記号が同じで商品Noが別)をまとめるためのキー。
+   マスターの商品名から「税8%」「(10%)」「軽減」などを取り除いて比べる */
+const SIKOMI_TAX_RE=/[（(\[【]?\s*(税率?\s*\d+\s*[%％]|\d+\s*[%％]\s*税?|軽減税率?|軽減|税込|税抜|外税|内税)\s*[)）\]】]?/g;
+function sikomiTaxlessKey(m){
+  const nm=String(m.name||"").normalize("NFKC").replace(SIKOMI_TAX_RE,"").replace(/\s+/g,"");
+  const sy=nkS(m.sym||"");
+  return nm? "TAX:"+sy+"|"+nm : "";
+}
+/* 内訳の見出し: 名前に税率があれば「8%」、なければ商品No */
+function sikomiTaxLabel(m,csvName,code){
+  const t=String((m&&m.name)||"").normalize("NFKC")+" "+String(csvName||"").normalize("NFKC");
+  const r=t.match(/(\d+)\s*%/); if(r) return r[1]+"%";
+  if(/軽減/.test(t)) return "8%";
+  return "No"+code;
+}
 /* CSVテキスト → 集計結果とレポート(画面・保存には触らない純粋な関数) */
 function readSikomiCSV(text){
   const rows=parseCSV(text);
@@ -1900,10 +1915,14 @@ function readSikomiCSV(text){
     const ryu=ryuchi? (judge.includes("夕")?"夕":"昼") : "";
     const ori= code==="375";
     /* 同じ商品Noは合算。留置は昼・夕でまとめ、折詰(375)は中身が毎回違うので行ごと */
-    const key= ryuchi? "留置"+ryu : (ori? "375#"+(++oriSeq) : code);
-    if(!prods.has(key)) prods.set(key,{code,name:nameDisp,mname,qty:0,ken:0,ryuchi,ryu,ori,cust,qs:[],kentai:false,times:new Set(),memos:new Set(),lines:[]});
+    /* 商品名・記号が同じで税率だけ違う商品(商品Noは別)は、作るものが同じなので1行にまとめる */
+    const tk= (!ryuchi&&!ori&&m)? sikomiTaxlessKey(m) : "";
+    const key= ryuchi? "留置"+ryu : (ori? "375#"+(++oriSeq) : (tk||code));
+    if(!prods.has(key)) prods.set(key,{code,name:nameDisp,mname,qty:0,ken:0,ryuchi,ryu,ori,cust,qs:[],kentai:false,times:new Set(),memos:new Set(),lines:[],byCode:new Map(),tk});
     const p=prods.get(key);
     p.qty+=qty; if(qty) p.qs.push(qty); p.lines.push(ln);
+    if(!p.byCode.has(code)) p.byCode.set(code,{label:sikomiTaxLabel(m,nameDisp,code),qty:0});
+    p.byCode.get(code).qty+=qty;
     if(memos.some(x=>x.includes("検体"))) p.kentai=true; /* 「検体1つ付ける」→検食を作って社内保管=食数+1 */
     if(KEN_CUST.some(x=>cust.includes(x))) p.ken++;
     const tm=cell(f,"time").trim(); if(tm) p.times.add(tm);
@@ -1914,7 +1933,18 @@ function readSikomiCSV(text){
   /* 数量0(空白だけ)の商品は工程表に入れない */
   for(const [k,p] of [...prods]){ if(p.qty===0&&!p.kentai){ prods.delete(k);
     rep.excluded.push({line:p.lines.join(","),reason:"数量が空白/0",code:p.code,name:p.mname||p.name,qty:0}); } }
-  for(const p of prods.values()){ rep.toKotei+=p.qty; if(p.kentai) rep.kentaiAdd++; }
+  rep.taxMerged=[];
+  for(const p of prods.values()){ rep.toKotei+=p.qty; if(p.kentai) rep.kentaiAdd++;
+    if(p.byCode&&p.byCode.size>1){
+      /* 代表の商品Noは番号の小さい方(再取込でも同じ行に当たるように) */
+      const cs=[...p.byCode.keys()].sort((a,b)=>a.localeCompare(b,"ja",{numeric:true}));
+      p.code=cs[0]; p.mname=(findMstByCode(p.code)||{}).name||p.mname;
+      /* 名前に税率が無い方は、もう一方が10%なら8%、8%なら10%とみなす */
+      const xs=cs.map(c=>p.byCode.get(c)), unk=xs.filter(x=>/^No/.test(x.label)), kn=new Set(xs.filter(x=>!/^No/.test(x.label)).map(x=>x.label));
+      if(unk.length===1&&kn.size===1&&(kn.has("8%")||kn.has("10%"))) unk[0].label=kn.has("8%")?"10%":"8%";
+      p.taxNote=xs.map(x=>x.label+":"+x.qty).join("+");
+      rep.taxMerged.push({codes:cs.join("・"),name:p.mname||p.name,note:p.taxNote,qty:p.qty});
+    } }
   rep.totalOk= rep.csvTotal!=null && rep.csvTotal===rep.readSum;
   rep.excluded.sort((a,b)=>parseInt(a.line,10)-parseInt(b.line,10));
   return {prods,dates,rep};
@@ -1934,6 +1964,11 @@ function sikomiReportText(ds,rep,res){
   L.push("  【計】の検算: "+rep.keiChecks+"か所"+(rep.keiNg.length?" うち不一致 "+rep.keiNg.length+"か所":" すべて一致"));
   for(const k of rep.keiNg) L.push("    ⚠ "+k.line+"行目の【計】 "+k.kei+" ≠ 明細の合計 "+k.sum+"(商品No "+k.codes+")");
   L.push("");
+  if(rep.taxMerged&&rep.taxMerged.length){
+    L.push("【税率違いを1行にまとめた商品】"+rep.taxMerged.length+"件");
+    for(const x of rep.taxMerged) L.push("  "+x.codes+"  "+x.name+"  "+x.note+" = "+x.qty);
+    L.push("");
+  }
   L.push("【マスター未登録の商品No】"+(rep.noMst.size? rep.noMst.size+"件" : "なし"));
   for(const x of rep.noMst.values()) L.push("  "+x.code+"  "+x.name+"  数量"+x.qty);
   if(rep.noMst.size) L.push("  → 商品マスターに番号を登録すると秒数・人数・正式な商品名が自動で付きます");
@@ -1969,6 +2004,7 @@ function sikomiRowObj(p){ /* 集計済み商品 → 工程表の行 */
   const m=p.ryuchi? (mstByName("留置"+p.ryu)||master.find(x=>String(x.name).includes("留置"+p.ryu))||null) : findMstByCode(p.code);
   r.code=p.ryuchi? (m?String(m.code):"") : (m? String(m.code).trim() : p.code);
   r.name=p.ryuchi? "留置"+p.ryu : (m? m.name : p.name);
+  if(p.taxNote&&m) r.name=String(m.name).replace(SIKOMI_TAX_RE,"").trim()||m.name; /* 税率違いをまとめた行は税率を外した名前 */
   r.sym=m? (m.sym||"") : "";
   r.qty=String(p.qty); r.ken=p.ken? String(p.ken):"";
   r.sec=m&&m.sec!==""&&m.sec!=null? String(m.sec):"";
@@ -2019,11 +2055,13 @@ async function importSikomi(buf,fname){
   const newRows=[...prods.values()].map(p=>{
     if(p.kentai) p.qty+=1; /* 検体分 */
     const parts=[];
-    if(p.qs.length>1||p.kentai) parts.push(p.qs.join("+")+(p.kentai?"+1":"")); /* 注文の内訳(末尾+1=検体) */
+    if(p.taxNote) parts.push(p.taxNote+(p.kentai?"+検体1":"")); /* 税率違いの内訳(例 8%:10+10%:5) */
+    else if(p.qs.length>1||p.kentai) parts.push(p.qs.join("+")+(p.kentai?"+1":"")); /* 注文の内訳(末尾+1=検体) */
     if(p.ori&&p.cust) parts.push(p.cust.replace(/株式会社|\(株\)|㈱/g,"").trim().slice(0,8));
     const mm=[...p.memos].join("／"); if(mm) parts.push(mm.slice(0,30));
     p.note=parts.join(" ");
     if(p.ori) p.orikey="375:"+p.cust;
+    else if(p.taxNote) p.orikey=p.tk; /* まとめた行は再取込でも同じ行に当たるように */
     const r=sikomiRowObj(p);
     const qn=parseInt(r.qty,10);
     if(isFinite(qn)&&qn>0&&qn<=9) r.note=("【並べ候補】"+(r.note||"")).trim(); /* 9個以下は「並べ」作業の候補 */
