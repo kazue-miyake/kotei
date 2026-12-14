@@ -203,9 +203,14 @@ table.costT td.muted{color:var(--mut)}
 #printSheet table.pmain td.big{font-weight:700}
 #printSheet table.pmain td.pnote{white-space:normal;line-height:1.1;font-weight:400}
 #printSheet table.pmain td.sm8{font-size:6pt}
+/* 2026-12-14 読みやすさの調整: 時刻と人数は小さく、合計所要・5分切上は大きく */
+#printSheet table.pmain td.ptm{font-size:14pt}      /* 予定開始・予定終了 */
+#printSheet table.pmain td.ptot{font-size:11pt}     /* 合計所要・5分切上 */
+#printSheet table.pmain td.pppl{font-size:14pt}     /* 標準人数 */
 #printSheet table.pmain td.psec{font-size:14pt}
 #printSheet table.pmain td.pric{white-space:normal;line-height:1.05}
-#printSheet table.pmain th.sm8h{font-size:6pt;white-space:normal;line-height:1.05}
+#printSheet table.pmain th.sm8h{font-size:7.5pt;white-space:normal;line-height:1.05}
+#printSheet table.pmain th.narrowh{font-size:9pt;white-space:nowrap}  /* 予定開始・予定終了・時間(実際) */
 #printSheet table.pmain td.pmemo{font-size:14pt;font-weight:700;text-align:left;white-space:normal;line-height:1.1;background:#f5f0dc}
 #printSheet table.pmain td.pblkt{font-size:14pt;font-weight:700;text-align:left;background:#d8d8d8;letter-spacing:.1em}
 #printSheet table.pmain tr.ppar td{background:#e9e9e9}
@@ -232,7 +237,7 @@ table.costT td.muted{color:var(--mut)}
 <body>
 <div class="app">
 <div class="topbar">
-  <h1>製造工程表</h1><span class="sub">盛付スケジュール管理 v28.2 原価管理</span>
+  <h1>製造工程表</h1><span class="sub">盛付スケジュール管理 v28.3 原価管理</span>
   <span class="savestat" id="saveStat"></span>
   <button class="btn" id="btnLogout" style="font-size:11px;padding:3px 8px;border-color:#8fa5c0;color:#cfd9e6;background:transparent">ログアウト</button>
   <div class="tabs">
@@ -1440,7 +1445,9 @@ function buildPrint(){
         `<tr>${day.att.map(a=>`<td class="pnm">${esc(a.name)||"&nbsp;"}</td>`).join("")}</tr></table>`;
   }
   /* 合計1130pt。担当を8列にしたぶん商品名を200→190に詰め、余りが備考(約204pt) */
-  const w=["58","58","50","46","190","44","24","20","26","20","50","36","38","38","38","38","38","38","38","38",""];
+  /* 合計1130pt。2026-12-14: 予定開始/終了を58→44と狭め、そのぶんを
+     合計所要(26→42)と5分切上(20→38)へ回した。人数は36→30 */
+  const w=["44","44","50","46","190","44","24","20","42","38","50","30","38","38","38","38","38","38","38","38",""];
   const heads=["予定開始","予定終了","時間(実際)","記号","商品名","食数","検食","1個当","合計所要","5分切上","ご飯","人数","先頭","盛付②","盛付③","盛付④","盛付⑤","盛付⑥","盛付⑦","盛付⑧","備考"];
   const NCOL=heads.length;
   const nameSize=t=>{ const n=(t||"").length; return n<=24?16:n<=34?13:11; };
@@ -1463,7 +1470,7 @@ function buildPrint(){
   const pages=Math.max(1,Math.ceil(prows.length/PER_PAGE));
   let html="";
   for(let pg=0;pg<pages;pg++){
-    let tbl=`<table class="pmain"><colgroup>${w.map(x=>`<col${x?` style="width:${x}pt"`:""}>`).join("")}</colgroup><tr>${heads.map(h=>`<th${["1個当","合計所要","5分切上"].includes(h)?' class="sm8h"':""}>${h}</th>`).join("")}</tr>`;
+    let tbl=`<table class="pmain"><colgroup>${w.map(x=>`<col${x?` style="width:${x}pt"`:""}>`).join("")}</colgroup><tr>${heads.map(h=>`<th${["1個当","合計所要","5分切上"].includes(h)?' class="sm8h"':(["予定開始","予定終了","時間(実際)"].includes(h)?' class="narrowh"':"")}>${h}</th>`).join("")}</tr>`;
     for(let k=0;k<PER_PAGE;k++){
       const p=prows[pg*PER_PAGE+k];
       if(!p){ break; }
@@ -1479,15 +1486,15 @@ function buildPrint(){
       const rice=r.rice===""&&isActive(r)&&(String(r.sec).trim()!=="")?"白":(r.rice||"");
       const parLbl=r.par? "∥"+(o.start!=null?fT(o.start):"")+"→"+(o.end!=null?fT(o.end):"")+" " : "";
       tbl+=`<tr${r.par?' class="ppar"':''}>
-        <td class="c mono big">${r.par?"":(o.start!=null?fT(o.start):(r.startMan?esc(r.start):""))}</td>
-        <td class="c mono big">${r.par?"":(o.end!=null?fT(o.end):(r.endMan?esc(r.end):""))}</td>
+        <td class="c mono big ptm">${r.par?"":(o.start!=null?fT(o.start):(r.startMan?esc(r.start):""))}</td>
+        <td class="c mono big ptm">${r.par?"":(o.end!=null?fT(o.end):(r.endMan?esc(r.end):""))}</td>
         <td></td>
         <td class="c mono big">${esc(r.sym)}</td>
         <td class="pname" style="font-size:${nameSize(parLbl+r.name)}pt">${parLbl}${esc(r.name)}</td>
         <td class="c mono big">${esc(r.qty)}</td><td class="c mono sm10">${esc(r.ken)}</td><td class="c mono psec">${esc(r.sec)}</td>
-        <td class="c mono sm8">${o.tot!=null?fSec(o.tot):""}</td>
-        <td class="c mono sm8">${o.r5!=null&&isActive(r)?o.r5+"分":""}</td>
-        <td class="c big pric" style="font-size:${riceSize(rice)}pt">${esc(rice)}</td><td class="c mono big">${esc(r.ppl)}</td>
+        <td class="c mono ptot">${o.tot!=null?fSec(o.tot):""}</td>
+        <td class="c mono ptot">${o.r5!=null&&isActive(r)?o.r5+"分":""}</td>
+        <td class="c big pric" style="font-size:${riceSize(rice)}pt">${esc(rice)}</td><td class="c mono big pppl">${esc(r.ppl)}</td>
         ${r.asg.map(a=>`<td class="c pasg">${esc(a)}</td>`).join("")}
         <td class="pnote" style="font-size:${noteSize(r.note)}pt">${esc(r.note)}</td></tr>`;
     }
