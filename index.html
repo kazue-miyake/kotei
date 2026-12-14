@@ -66,6 +66,12 @@ table.attT td.nm.chk{background:#d9ecd9}
 td.rownum{cursor:grab}
 tr.dropTgt td{border-top:2px solid var(--accent)!important}
 table.attT td input.tm{font-family:var(--mono)}
+/* 調理・唐揚げの出勤時間: 未定(薄いグレーの斜線)と確定(黒の太字) */
+table.attT td input.tm.unset{
+  background:repeating-linear-gradient(135deg,#f2f2f2 0 5px,#e4e4e4 5px 10px);
+  color:#9a9a9a}
+table.attT td input.tm.unset::placeholder{color:#8a8a8a;opacity:1;font-family:var(--sans,inherit)}
+table.attT td input.tm.setok{color:#111;font-weight:700}
 table.attT td.nm{background:var(--soft);font-weight:700}
 table.attT td.ops{border:none;background:transparent;text-align:center}
 .mini{border:1px solid var(--line);background:#fff;border-radius:3px;font-size:10px;padding:1px 5px;color:var(--mut)}
@@ -226,7 +232,7 @@ table.costT td.muted{color:var(--mut)}
 <body>
 <div class="app">
 <div class="topbar">
-  <h1>製造工程表</h1><span class="sub">盛付スケジュール管理 v28.1 原価管理</span>
+  <h1>製造工程表</h1><span class="sub">盛付スケジュール管理 v28.2 原価管理</span>
   <span class="savestat" id="saveStat"></span>
   <button class="btn" id="btnLogout" style="font-size:11px;padding:3px 8px;border-color:#8fa5c0;color:#cfd9e6;background:transparent">ログアウト</button>
   <div class="tabs">
@@ -407,6 +413,11 @@ const DEFAULT_MEMBERS = [];
 /* 出勤時間ルール: "-15"=朝礼の15分前 / "0"=朝礼と同じ / "7:00"=固定時刻 / ""=自動なし */
 const DEFAULT_RULES = {};
 const ROLE_RULES = {"調理":"-55","米":"-25","唐揚":"5:00","仕込":""};
+/* 現場で決める役割。自動計算した出勤時間を画面にも印刷にも出さず「未定」にする。
+   内部の計算値は autoTime に持たせ、担当の時間帯判定にはこれまでどおり使う
+   (自動計算値が修正前のまま連絡に使われた事故を防ぐため。2026-12-14) */
+const UNSET_TIME_ROLES = ["調理","唐揚"];
+const isUnsetRole = a => UNSET_TIME_ROLES.includes(String(a&&a.r1||"").trim());
 /* 基本役割(シフト表取込で使う)の初期値。メンバータブでいつでも変更可 */
 const DEFAULT_DEFROLES = {
  "岩崎":{r1:"調理",r2:""},"岩田":{r1:"調理",r2:""},"青木":{r1:"米",r2:""},"浦田":{r1:"米",r2:""},
@@ -808,7 +819,7 @@ const isWeekly=r=>/weekly|ｳｨｰｸﾘｰ|ウィークリー/i.test(String(r&
 function availWin(a){
   /* 手入力で「７：００～10：00１０：００」のように崩れていても読めるように、
      全角を直したうえで時刻らしいところを拾う(拾えないと時間の絞り込みが効かなくなるため) */
-  const s=String(a.time||"").trim()
+  const s=String(a.time||a.autoTime||"").trim()   /* 表示は空欄でも内部の計算値で判定する */
     .replace(/[０-９]/g,c=>"0123456789"["０１２３４５６７８９".indexOf(c)])
     .replace(/：/g,":");
   if(!s) return {from:null,to:null};
@@ -1205,6 +1216,7 @@ function ensureAtt(){
   while(day.att.filter(a=>!a.fixed).length<4)
     day.att.push({name:"",r1:"盛付",r2:"",time:"",fixed:false});
   day.att.forEach(a=>{ if(a.timeMan===undefined) a.timeMan=!!String(a.time||"").trim();
+    if(a.autoTime===undefined) a.autoTime="";
     if(!a.fixed&&a.pour===undefined) a.pour=true;
     /* 役割が「盛」「盛付」なのに その他枠(緑) になっている枠は盛付枠に直す。
        手で「他」に切り替えた枠(kindMan)は触らない。
@@ -1235,13 +1247,26 @@ function autoTimeText(a,morn){
   const t=ruleTime(rule,morn);
   return t!=null? fT(t):"";
 }
+/* 出勤時間セルの見た目: 未定(薄いグレーの斜線) / 確定(黒の太字) / 手入力(従来のオレンジ) */
+function applyTimeCls(inp,a){
+  const blank=!String(a.time||"").trim();
+  const uns=isUnsetRole(a);
+  inp.classList.toggle("man", !!a.timeMan && !uns);
+  inp.classList.toggle("unset", uns && blank);
+  inp.classList.toggle("setok", uns && !blank);
+  inp.placeholder = (uns&&blank)? "未定" : "自動/手入力";
+}
 function updateAttTimes(morn){
   /* 画面の有無に関わらず先にデータ側の出勤時間を確定させる(担当の自動割当がこれを見るため) */
-  day.att.forEach(a=>{ if(!a.timeMan) a.time=autoTimeText(a,morn); });
+  day.att.forEach(a=>{
+    const auto=autoTimeText(a,morn);
+    a.autoTime=auto;                     /* 内部用。画面にも印刷にも出さない */
+    if(!a.timeMan) a.time = isUnsetRole(a)? "" : auto;   /* 調理・唐揚は現場が入れるまで空欄 */
+  });
   document.querySelectorAll('#attT input[data-af="time"]').forEach(inp=>{
     const a=day.att[+inp.dataset.ai]; if(!a) return;
     if(!a.timeMan&&document.activeElement!==inp) inp.value=a.time;
-    inp.classList.toggle("man",!!a.timeMan);
+    applyTimeCls(inp,a);
   });
 }
 function renderAtt(){
@@ -1254,7 +1279,9 @@ function renderAtt(){
     const cls=a.fixed?` class="fx"`:(oth?` class="oth"`:(chk?` class="chk"`:``));
     r1+=`<td${cls} data-ci="${ix}"><input data-ai="${ix}" data-af="r1" list="dlRole" value="${esc(a.r1)}"${oth?' placeholder="役割"':''}></td>`;
     r2+=`<td${cls} data-ci="${ix}"><input data-ai="${ix}" data-af="r2" list="dlRole" value="${esc(a.r2)}"></td>`;
-    r3+=`<td${cls} data-ci="${ix}"><input class="tm${a.timeMan?" man":""}" data-ai="${ix}" data-af="time" value="${esc(a.time)}" placeholder="自動/手入力"></td>`;
+    const uns=isUnsetRole(a), blank=!String(a.time||"").trim();
+    const tcls="tm"+((a.timeMan&&!uns)?" man":"")+((uns&&blank)?" unset":"")+((uns&&!blank)?" setok":"");
+    r3+=`<td${cls} data-ci="${ix}"><input class="${tcls}" data-ai="${ix}" data-af="time" value="${esc(a.time)}" placeholder="${(uns&&blank)?"未定":"自動/手入力"}"${uns?' title="調理・唐揚げの時間は現場で入れてください。空欄のままだと印刷時に確認が出ます"':''}></td>`;
     const opts=[...members]; if(a.name&&!opts.includes(a.name)) opts.push(a.name);
     r4+=`<td class="nm${oth?" oth":(chk?" chk":"")}" data-ci="${ix}"><select data-ai="${ix}" data-af="name"><option value="">(空欄)</option>`+
         opts.map(n=>`<option value="${esc(n)}"${n===a.name?" selected":""}${(n!==a.name&&used.includes(n))?" disabled":""}>${esc(n)}</option>`).join("")+
@@ -2493,7 +2520,16 @@ $("shiftFile").addEventListener("change",async e=>{
   try{ await importShift(await f.arrayBuffer()); }
   catch(err){ alert("シフト表を取り込めませんでした: "+((err&&err.message)||err)); setStat("取込エラー",true); }
 });
-$("btnPrint").onclick=()=>{ buildPrint(); autoFitPrint(); window.print(); };
+/* 調理・唐揚げの時間が未入力のまま出してしまわないよう確認する */
+function unsetTimeSlots(){
+  return (day&&day.att||[]).filter(a=>a.name&&isUnsetRole(a)&&!String(a.time||"").trim());
+}
+function confirmUnsetTimes(){
+  const u=unsetTimeSlots(); if(!u.length) return true;
+  return confirm("調理・唐揚げの時間が未入力の行が"+u.length+"件あります。このまま出しますか?\n\n"
+    +u.map(a=>"・"+a.r1+" "+a.name).join("\n"));
+}
+$("btnPrint").onclick=()=>{ if(!confirmUnsetTimes()) return; buildPrint(); autoFitPrint(); window.print(); };
 function autoFitPrint(){
   const ps=$("printSheet");
   // 画面外に一時レンダリングして、各セルの文字がはみ出す場合は入るまで縮小(最小6pt)
