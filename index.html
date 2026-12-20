@@ -47,6 +47,22 @@ input,select{font-family:inherit;font-size:14px;color:var(--ink)}
 .chip b{font-family:var(--mono);font-size:16px;letter-spacing:.03em}
 .sep{width:1px;height:22px;background:var(--line)}
 
+/* ===== パート代の見込み(v28.4) ===== */
+.laborbox{background:#fff;border:1px solid var(--line);border-radius:6px;margin-bottom:8px;padding:8px 12px;display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;font-size:12.5px}
+.laborbox h2{font-size:12.5px;margin:0}
+.laborbox .lb{display:flex;align-items:baseline;gap:6px}
+.laborbox .lb b{font-family:var(--mono);font-size:17px}
+.laborbox .lb .u{color:var(--mut);font-size:11px}
+.laborbox input{width:86px;padding:3px 5px;border:1px solid var(--line);border-radius:4px;text-align:right;font-size:13px}
+.laborbox input.sm{width:48px}
+.laborbox .rate{padding:3px 10px;border-radius:4px;font-weight:700}
+.laborbox .rate.ok{background:#e3f2e5;color:#1b5e20}
+.laborbox .rate.ng{background:#fde4e1;color:#a32121}
+.laborbox .note{flex-basis:100%;color:var(--mut);font-size:11px}
+.laborbox .note.warn{color:#a35a00}
+table.attT td input.endAuto{color:#888}
+table.attT td.hrs{text-align:center;font-family:var(--mono);font-size:12px;color:#445;padding:3px 2px}
+
 /* ===== attendance editor ===== */
 .attbox{background:#fff;border:1px solid var(--line);border-radius:6px;margin-bottom:8px}
 .attbox .hd{display:flex;align-items:center;gap:10px;padding:6px 10px;border-bottom:1px solid var(--line);background:#fafaf7;border-radius:6px 6px 0 0}
@@ -237,7 +253,7 @@ table.costT td.muted{color:var(--mut)}
 <body>
 <div class="app">
 <div class="topbar">
-  <h1>製造工程表</h1><span class="sub">盛付スケジュール管理 v28.3 原価管理</span>
+  <h1>製造工程表</h1><span class="sub">盛付スケジュール管理 v28.4 パート代</span>
   <span class="savestat" id="saveStat"></span>
   <button class="btn" id="btnLogout" style="font-size:11px;padding:3px 8px;border-color:#8fa5c0;color:#cfd9e6;background:transparent">ログアウト</button>
   <div class="tabs">
@@ -295,6 +311,18 @@ table.costT td.muted{color:var(--mut)}
       <span class="hint">「シフト表取込」=出勤表Excelを選ぶと1か月分の名前が自動で入ります。シフトが変わって同じ月を入れ直したいときは、取込のときに聞かれる「入れ直したい最初の日」に日にちを入れてください(空欄ならすでに名前が入っている日はそのまま)。左の4枠は調理・米・唐揚・仕込で固定。出勤時間は朝礼とルール(メンバータブ)から自動(手書き換え可・空欄で自動)。担当は盛付枠の並び順から商品の盛付人数のぶん自動で入ります(出勤時間より前に始まる行には入りません。例: 7:00出勤の山本さん・松山さんは7:00以降に始まる行から)。緑の「その他の枠」(洗浄・折など)は自動割当に数えません。緑の「チェック枠」(藤田・見城)は一番右に入り、担当欄では必ず一番うしろに入ります(盛付人数のうちに数えます。担当欄は8つ)。人が余る日は 林→洗浄・上中→折・森山→洗浄 の順で盛付から外し、「7:05 林洗浄」のようなメモ行が自動で入ります(そのメモを手で書き換えると、以後は自動で消えない手書きメモになります)。人が足りない行は担当欄が赤い枠になり、上に「人数不足 ◯行」と出ます(名前は入りません。誰を入れるかは手で決めてください)。枠は⠿をつかんでドラッグで移動、「盛/他/終」ボタンで種類切替(盛=盛付枠・他=自動割当なし・終=一番最後)</span>
     </div>
     <div class="attstrip"><table class="attT" id="attT"></table></div>
+  </div>
+
+  <div class="laborbox" id="laborBox">
+    <h2>パート代の見込み</h2>
+    <div class="lb">人数 <b id="lbPpl">0</b><span class="u">人</span></div>
+    <div class="lb">合計 <b id="lbHrs">0</b><span class="u">時間</span></div>
+    <div class="lb">パート代 <b id="lbYen">¥0</b></div>
+    <div class="lb">売上(税別) <input id="lbSales" inputmode="numeric" placeholder="自動"><span class="u" id="lbSalesAuto"></span></div>
+    <div class="lb">割合 <span class="rate" id="lbRate">—</span> <span class="u">目標</span><input class="sm" id="lbTarget" inputmode="decimal">%</div>
+    <div class="lb" id="lbLimit"></div>
+    <div class="lb"><span class="u">工程表にいない人(配送・事務など)</span><input class="sm" id="lbExtra" inputmode="decimal" placeholder="0">時間</div>
+    <div class="note" id="lbNote"></div>
   </div>
 
   <div id="blocks"></div>
@@ -391,7 +419,12 @@ table.costT td.muted{color:var(--mut)}
     <div class="hint">ここで登録した人が、出勤者と盛付担当の選択肢になります。<br>
       出勤時間ルール: 「<b>-15</b>」=朝礼の15分前 ／「<b>0</b>」=朝礼と同じ ／「<b>7:00</b>」=毎日7:00固定 ／「<b>7:00～9:00</b>」=そのまま表示(固定) ／ 空欄=自動なし。シフト表の出勤時間はこのルールから自動計算されます(毎日手で書き換えもできます)。<br>
       基本役割: 「シフト表取込」のとき、出勤表の記号が数字やA～Gなどの日はここの役割で枠に入ります(仕・唐・米・Hの記号はそちらが優先)。役割が2行の人は上下に登録。「盛付」の人は盛付枠、それ以外(折・Hなど)は緑のその他枠に入ります。</div>
-    <table class="mst" id="memT" style="max-width:760px"></table>
+    <div class="mrow" style="margin:8px 0">
+      <label>平均時給(時給が空欄の人に使う)</label><input type="text" id="lbDefWage" style="width:80px" inputmode="numeric">円
+      <label style="margin-left:14px">6時間を超える人の休憩</label><input type="text" id="lbBreak" style="width:50px" inputmode="numeric">分
+    </div>
+    <div class="hint">時給・いつもの退勤は、工程表タブの「パート代の見込み」に使います(印刷には出ません)。時給が空欄の人は平均時給で計算。社員などパート代に入れない人は時給に <b>0</b> を入れてください。退勤がいつもと違う日は、工程表の出勤者の「退勤」欄に直接入れます。</div>
+    <table class="mst" id="memT" style="max-width:940px"></table>
   </div>
 </div>
 
@@ -470,6 +503,9 @@ const FIX_MIN = {
 };
 
 let master = [], members = [], rules = {}, defRoles = {}, day = null, curDate = "";
+/* v28.4 パート代の設定(全日共通): 時給・いつもの退勤・平均時給・目標%・休憩。印刷には出さない */
+const LABOR_DEFAULT = {defWage:1280, target:22, breakMin:45, wages:{}, ends:{}};
+let laborCfg = JSON.parse(JSON.stringify(LABOR_DEFAULT));
 /* 原価は商品マスター本体と分離して保存。将来、原価履歴を増やしても工程表の動作に影響させない。 */
 let costState = {version:1, sourceName:"", sourceMonth:"", importedAt:"", rows:[]};
 let tmCost = null;
@@ -481,7 +517,7 @@ const $ = id => document.getElementById(id);
 const todayStr = () => { const d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); };
 const blankRow = () => ({type:"item",code:"",sym:"",name:"",qty:"",ken:"",sec:"",rice:"",ppl:"",min:"",start:"",startMan:false,end:"",endMan:false,par:false,asg:Array(NASG).fill(""),asgMan:false,note:""});
 const blankBlock = (title,n) => ({title:title||"",rows:Array.from({length:n},blankRow)});
-const blankDay = () => ({att:[],blocks:[blankBlock("",BASE_ROWS)]});
+const blankDay = () => ({att:[],blocks:[blankBlock("",BASE_ROWS)],labor:{sales:"",extraH:""}});
 const deepCopy = o => JSON.parse(JSON.stringify(o));
 
 /* v20形式(day.rows)や欠けている項目を今の形式に直す */
@@ -509,6 +545,7 @@ function normDay(d){
     });
   });
   if(!Array.isArray(d.att)) d.att=[];
+  if(!d.labor||typeof d.labor!=="object") d.labor={sales:"",extraH:""}; /* v28.4 その日の売上(手入力)と工程表外の時間 */
   if(!Array.isArray(d.memoOff)) d.memoOff=[]; /* 自動メモを出さない人(手で消した・直した人) */
   return d;
 }
@@ -612,6 +649,9 @@ function schedMem(){ setStat("変更あり…"); clearTimeout(tmMem); tmMem=setT
 let tmRul=null;
 function schedRul(){ setStat("変更あり…"); clearTimeout(tmRul); tmRul=setTimeout(async()=>{
   if(await stSet("kotei-rules",rules)) setStat("保存済み "+new Date().toTimeString().slice(0,5)); },700); }
+let tmLab=null;
+function schedLab(){ setStat("変更あり…"); clearTimeout(tmLab); tmLab=setTimeout(async()=>{
+  if(await stSet("kotei-labor",laborCfg)) setStat("保存済み "+new Date().toTimeString().slice(0,5)); },700); }
 let tmDrl=null;
 function schedDrl(){ setStat("変更あり…"); clearTimeout(tmDrl); tmDrl=setTimeout(async()=>{
   if(await stSet("kotei-defroles",defRoles)) setStat("保存済み "+new Date().toTimeString().slice(0,5)); },700); }
@@ -1273,12 +1313,13 @@ function updateAttTimes(morn){
     if(!a.timeMan&&document.activeElement!==inp) inp.value=a.time;
     applyTimeCls(inp,a);
   });
+  renderLabor();
 }
 function renderAtt(){
   ensureAtt();
   const T=$("attT");
   const used=day.att.map(a=>a.name).filter(Boolean);
-  let r1=`<tr><th>役割(上)</th>`,r2=`<tr><th>役割(下)</th>`,r3=`<tr><th>出勤時間</th>`,r4=`<tr><th>名前</th>`,r5=`<tr><th></th>`;
+  let r1=`<tr><th>役割(上)</th>`,r2=`<tr><th>役割(下)</th>`,r3=`<tr><th>出勤時間</th>`,r4=`<tr><th>名前</th>`,r5=`<tr><th></th>`,r6=`<tr><th>退勤</th>`,r7=`<tr><th>時間</th>`;
   day.att.forEach((a,ix)=>{
     const oth=!a.fixed&&a.pour===false, chk=!a.fixed&&a.pour===CHK;
     const cls=a.fixed?` class="fx"`:(oth?` class="oth"`:(chk?` class="chk"`:``));
@@ -1287,6 +1328,8 @@ function renderAtt(){
     const uns=isUnsetRole(a), blank=!String(a.time||"").trim();
     const tcls="tm"+((a.timeMan&&!uns)?" man":"")+((uns&&blank)?" unset":"")+((uns&&!blank)?" setok":"");
     r3+=`<td${cls} data-ci="${ix}"><input class="${tcls}" data-ai="${ix}" data-af="time" value="${esc(a.time)}" placeholder="${(uns&&blank)?"未定":"自動/手入力"}"${uns?' title="調理・唐揚げの時間は現場で入れてください。空欄のままだと印刷時に確認が出ます"':''}></td>`;
+    r6+=`<td${cls} data-ci="${ix}"><input data-ai="${ix}" data-af="end" value="${esc(a.endMan?a.end:"")}" title="空欄=いつもの退勤(メンバータブ)。この日だけ違うときは手で入れる"></td>`;
+    r7+=`<td class="hrs${a.fixed?" fx":(oth?" oth":(chk?" chk":""))}" data-ci="${ix}" data-hrs="${ix}"></td>`;
     const opts=[...members]; if(a.name&&!opts.includes(a.name)) opts.push(a.name);
     r4+=`<td class="nm${oth?" oth":(chk?" chk":"")}" data-ci="${ix}"><select data-ai="${ix}" data-af="name"><option value="">(空欄)</option>`+
         opts.map(n=>`<option value="${esc(n)}"${n===a.name?" selected":""}${(n!==a.name&&used.includes(n))?" disabled":""}>${esc(n)}</option>`).join("")+
@@ -1300,14 +1343,16 @@ function renderAtt(){
           `<button class="mini" data-ai="${ix}" data-af="del" title="枠を削除">✕</button></td>`;
     }
   });
-  T.innerHTML=r1+"</tr>"+r2+"</tr>"+r3+"</tr>"+r4+"</tr>"+r5+"</tr>";
+  T.innerHTML=r1+"</tr>"+r2+"</tr>"+r3+"</tr>"+r4+"</tr>"+r6+"</tr>"+r7+"</tr>"+r5+"</tr>";
+  renderLabor();
 }
 function attInput(e){
   const ix=e.target.dataset.ai, f=e.target.dataset.af;
   if(ix==null||!f) return;
   const a=day.att[+ix]; if(!a) return;
   if(f==="r1"||f==="r2"){ a[f]=e.target.value; if(f==="r1"&&a.fixed) recalc(); schedDay(); }
-  else if(f==="time"){ a.time=e.target.value; a.timeMan=e.target.value.trim()!==""; e.target.classList.toggle("man",a.timeMan); schedDay(); }
+  else if(f==="time"){ a.time=e.target.value; a.timeMan=e.target.value.trim()!==""; e.target.classList.toggle("man",a.timeMan); renderLabor(); schedDay(); }
+  else if(f==="end"){ a.end=e.target.value; a.endMan=e.target.value.trim()!==""; renderLabor(); schedDay(); }
 }
 function attChange(e){
   const ix=e.target.dataset.ai, f=e.target.dataset.af;
@@ -1315,6 +1360,7 @@ function attChange(e){
   const a=day.att[+ix]; if(!a) return;
   if(f==="name"){ a.name=e.target.value; renderAtt(); fillAll(); schedDay(); }
   else if(f==="time"){ if(a.timeMan){ const m=pT(a.time); if(m!=null){ a.time=fT(m); e.target.value=a.time; } } recalc(); schedDay(); }
+  else if(f==="end"){ if(a.endMan){ const m=pT(a.end); if(m!=null){ a.end=fT(m); e.target.value=a.end; } } renderLabor(); schedDay(); }
 }
 function attClick(e){
   const b=e.target.closest("button"); if(!b||b.dataset.af==null) return;
@@ -1418,15 +1464,119 @@ function mstInput(e){ const ix=e.target.dataset.mi, f=e.target.dataset.mf;
 function mstClick(e){ const b=e.target.closest("button"); if(!b||b.dataset.mf!=="del") return;
   const ix=+b.dataset.mi; if(confirm(`「${master[ix].name}」を削除しますか?`)){ master.splice(ix,1); renderMst(); rebuildDatalists(); schedMst(); } }
 
+/* ================= パート代の見込み (v28.4) =================
+   出勤時間〜退勤の時間 × 時給 を足して、その日の売上に対する割合を出す。
+   ・退勤: 枠に手入力 → なければ出勤時間の「7:00～9:00」の終わり → なければメンバータブの「いつもの退勤」
+   ・時給: メンバータブの時給。空欄は平均時給。0 は社員など(パート代に入れない)
+   ・6時間を超える人は休憩(初期45分)を引く
+   ・売上: 手入力があればそれ。空欄なら 食数×販売価格(原価管理タブの税別) の合計
+   印刷には出さない(現場に時給を見せないため) */
+function laborNum(v){ const s=String(v??"").normalize("NFKC").replace(/[,¥円\s]/g,""); if(s==="") return null; const n=Number(s); return Number.isFinite(n)?n:null; }
+function laborWage(name){ const w=laborNum(laborCfg.wages[name]); return w!=null? w : (laborNum(laborCfg.defWage)||0); }
+function laborPerson(a){
+  const w=availWin(a), from=w.from;
+  let end=null, src="";
+  if(a.endMan&&pT(a.end)!=null){ end=pT(a.end); src="man"; }
+  else if(w.to!=null){ end=w.to; src="win"; }
+  else if(pT(laborCfg.ends[a.name])!=null){ end=pT(laborCfg.ends[a.name]); src="def"; }
+  const wage=laborWage(a.name);
+  if(from==null||end==null) return {name:a.name,from,end,src,wage,mins:null};
+  let span=end-from; if(span<=0) span+=1440;
+  const brk= span>360? (laborNum(laborCfg.breakMin)||0) : 0;
+  return {name:a.name,from,end,src,wage,mins:Math.max(0,span-brk)};
+}
+function laborFindMaster(r){
+  const c=String(r.code||"").trim();
+  if(c){ const m=master.find(x=>String(x.code||"").trim()===c); if(m) return m; }
+  const n=String(r.name||"").trim();
+  return n? master.find(x=>String(x.name||"").trim()===n)||null : null;
+}
+function laborAutoSales(){
+  const byKey=new Map((costState.rows||[]).filter(r=>r.masterKey).map(r=>[r.masterKey,r]));
+  let sum=0, noPrice=[];
+  day.blocks.forEach(b=>b.rows.forEach(r=>{
+    if(r.type!=="item") return;
+    const qty=laborNum(r.qty); if(!qty) return;
+    const m=laborFindMaster(r), cr=m? byKey.get(costMasterKey(m)) : null;
+    const p=cr? (costNum(cr.salePrice)??costNum(cr.reportSalePrice)) : null;
+    if(p==null){ noPrice.push(String(r.name||r.code).trim()); return; }
+    sum+=qty*p;
+  }));
+  return {sum:Math.round(sum),noPrice};
+}
+function laborCalc(){
+  const ppl=[]; let mins=0, yen=0; const miss=[];
+  day.att.forEach((a,ix)=>{
+    if(!a||!a.name) return;
+    const p=laborPerson(a); p.ix=ix; ppl.push(p);
+    if(p.wage===0) return;               /* 社員など */
+    if(p.mins==null){ miss.push(a.name); return; }
+    mins+=p.mins; yen+=p.mins/60*p.wage;
+  });
+  const extraH=laborNum(day.labor&&day.labor.extraH)||0;
+  const defW=laborNum(laborCfg.defWage)||0;
+  mins+=extraH*60; yen+=extraH*defW;
+  const auto=laborAutoSales(), man=laborNum(day.labor&&day.labor.sales);
+  const sales= man!=null? man : auto.sum;
+  const target=laborNum(laborCfg.target);
+  return {ppl,mins,yen:Math.round(yen),miss,auto,man,sales,target,defW,
+    count:ppl.filter(p=>p.wage!==0).length};
+}
+function renderLabor(){
+  if(!day||!$("laborBox")) return;
+  const L=laborCalc();
+  /* 出勤枠の「時間」行と、退勤の自動値(薄字) */
+  L.ppl.forEach(p=>{
+    const td=document.querySelector(`#attT td[data-hrs="${p.ix}"]`);
+    if(td) td.textContent= p.wage===0? "社員" : (p.mins==null? "?" : (Math.round(p.mins/6)/10)+"h");
+    const inp=document.querySelector(`#attT input[data-ai="${p.ix}"][data-af="end"]`);
+    if(inp){ inp.placeholder= p.src&&p.src!=="man"&&p.end!=null? fT(p.end) : "退勤"; inp.classList.toggle("endAuto",!day.att[p.ix].endMan); }
+  });
+  document.querySelectorAll('#attT td[data-hrs]').forEach(td=>{ const a=day.att[+td.dataset.hrs]; if(!a||!a.name) td.textContent=""; });
+  $("lbPpl").textContent=L.count;
+  $("lbHrs").textContent=(Math.round(L.mins/6)/10).toLocaleString("ja-JP");
+  $("lbYen").textContent="¥"+L.yen.toLocaleString("ja-JP");
+  const sIn=$("lbSales"); if(document.activeElement!==sIn) sIn.value= L.man!=null? L.man.toLocaleString("ja-JP") : "";
+  sIn.placeholder= L.auto.sum? L.auto.sum.toLocaleString("ja-JP") : "売上を入力";
+  $("lbSalesAuto").textContent= L.man!=null&&L.auto.sum? "(食数から "+L.auto.sum.toLocaleString("ja-JP")+")" : (L.man==null&&L.auto.sum? "食数×販売価格" : "");
+  const tIn=$("lbTarget"); if(document.activeElement!==tIn) tIn.value=laborCfg.target??"";
+  const eIn=$("lbExtra"); if(document.activeElement!==eIn) eIn.value=(day.labor&&day.labor.extraH)||"";
+  const rt=$("lbRate");
+  if(L.sales>0){
+    const pct=L.yen/L.sales*100;
+    rt.textContent=pct.toFixed(1)+"%";
+    rt.className="rate"+(L.target!=null? (pct<=L.target?" ok":" ng") : "");
+    if(L.target!=null&&L.defW>0){
+      const capH=L.sales*L.target/100/L.defW, diff=capH-L.mins/60;
+      $("lbLimit").innerHTML=`<span class="u">目標内に収まる時間</span> <b>${Math.floor(capH*10)/10}</b><span class="u">時間まで(${diff>=0?"あと "+(Math.floor(diff*10)/10)+" 時間":"<span style='color:#a32121;font-weight:700'>"+(Math.ceil(-diff*10)/10)+" 時間オーバー</span>"})</span>`;
+    } else $("lbLimit").innerHTML="";
+  } else { rt.textContent="—"; rt.className="rate"; $("lbLimit").innerHTML=""; }
+  const notes=[];
+  if(L.miss.length) notes.push("退勤が分からない人: "+L.miss.join("・")+"(枠の「退勤」かメンバータブの「いつもの退勤」に入れてください)");
+  if(L.man==null&&L.auto.noPrice.length) notes.push("販売価格がない商品は売上に入っていません: "+L.auto.noPrice.slice(0,6).join("・")+(L.auto.noPrice.length>6?" ほか"+(L.auto.noPrice.length-6)+"品":""));
+  const base="時給は平均 "+(L.defW||0).toLocaleString("ja-JP")+"円(メンバータブで1人ずつ設定できます)。6時間を超える人は休憩"+(laborNum(laborCfg.breakMin)||0)+"分を引いています。この欄は印刷には出ません。";
+  $("lbNote").className="note"+(notes.length?" warn":"");
+  $("lbNote").textContent= notes.length? notes.join(" ／ ")+" ／ "+base : base;
+}
+function laborDay(){ if(!day.labor||typeof day.labor!=="object") day.labor={sales:"",extraH:""}; return day.labor; }
+function laborBind(){
+  $("lbSales").addEventListener("input",e=>{ laborDay().sales=e.target.value.trim(); renderLabor(); schedDay(); });
+  $("lbSales").addEventListener("change",()=>renderLabor());
+  $("lbExtra").addEventListener("input",e=>{ laborDay().extraH=e.target.value.trim(); renderLabor(); schedDay(); });
+  $("lbTarget").addEventListener("input",e=>{ laborCfg.target=e.target.value.trim(); renderLabor(); schedLab(); });
+}
+
 /* ================= members tab ================= */
 function renderMem(){
-  let h=`<tr><th>名前</th><th style="width:100px">基本役割(上)</th><th style="width:100px">基本役割(下)</th><th style="width:200px">出勤時間ルール</th><th style="width:56px"></th></tr>`;
+  let h=`<tr><th>名前</th><th style="width:100px">基本役割(上)</th><th style="width:100px">基本役割(下)</th><th style="width:200px">出勤時間ルール</th><th style="width:80px">時給(円)</th><th style="width:90px">いつもの退勤</th><th style="width:56px"></th></tr>`;
   members.forEach((m,ix)=>{
     const d=defRoles[m]||{};
     h+=`<tr><td style="padding:4px 8px;font-weight:700">${esc(m)}</td>
       <td><input data-d1="${ix}" value="${esc(d.r1||"")}" list="dlRoleDef" placeholder="盛付 など"></td>
       <td><input data-d2="${ix}" value="${esc(d.r2||"")}" list="dlRoleDef" placeholder="折 など"></td>
       <td><input data-rx="${ix}" value="${esc(rules[m]||"")}" placeholder="例: -15 / 0 / 7:00 / 7:00～9:00"></td>
+      <td><input data-wg="${ix}" value="${esc(laborCfg.wages[m]??"")}" inputmode="numeric" placeholder="${esc(laborCfg.defWage)}" title="空欄=平均時給。社員などパート代に入れない人は 0"></td>
+      <td><input data-ed="${ix}" value="${esc(laborCfg.ends[m]??"")}" placeholder="例: 13:00"></td>
       <td style="text-align:center"><button class="mini" data-x="${ix}">削除</button></td></tr>`;
   });
   $("memT").innerHTML=h;
@@ -1531,7 +1681,7 @@ async function collectBackup(){
   const tkeys=await stList("kotei-tpl:");
   const tpls={};
   for(const k of tkeys){ let v=null; try{ v=await stGet(k); }catch(e){} if(v) tpls[k.replace("kotei-tpl:","")]=v; }
-  return {ver:3,exported:new Date().toISOString(),master,members,rules,defRoles,costs:costState,days,tpls};
+  return {ver:3,exported:new Date().toISOString(),master,members,rules,defRoles,costs:costState,labor:laborCfg,days,tpls};
 }
 function downloadBackupJson(json,fname){
   const blob=new Blob([json],{type:"application/json"});
@@ -1579,6 +1729,7 @@ async function doImport(file){
     if(data.rules&&typeof data.rules==="object"){ rules=data.rules; await stSet("kotei-rules",rules); }
     if(data.defRoles&&typeof data.defRoles==="object"){ defRoles=data.defRoles; await stSet("kotei-defroles",defRoles); }
     if(data.costs&&Array.isArray(data.costs.rows)){ costState=data.costs; await stSet("kotei-costs",costState); }
+    if(data.labor&&typeof data.labor==="object"){ laborCfg=Object.assign(JSON.parse(JSON.stringify(LABOR_DEFAULT)),data.labor); await stSet("kotei-labor",laborCfg); }
     for(const d in data.days){ await stSet("kotei-day:"+d,data.days[d]); }
     if(data.tpls){ for(const t in data.tpls){ await stSet("kotei-tpl:"+t,data.tpls[t]); } }
     rebuildDatalists(); renderMst(); renderMem(); renderCost(); await refreshSaved(); await refreshTpl(); await loadDay(curDate);
@@ -2634,6 +2785,11 @@ $("memT").addEventListener("input",e=>{
     if(!defRoles[m].r1&&!defRoles[m].r2) delete defRoles[m];
     schedDrl(); return;
   }
+  if(t.dataset.wg!=null||t.dataset.ed!=null){
+    const m=members[+(t.dataset.wg??t.dataset.ed)], obj=t.dataset.wg!=null?laborCfg.wages:laborCfg.ends, v=t.value.trim();
+    if(v) obj[m]=v; else delete obj[m];
+    schedLab(); renderLabor(); return;
+  }
   const ix=t.dataset.rx; if(ix==null) return;
   const v=t.value.trim();
   if(v) rules[members[+ix]]=v; else delete rules[members[+ix]];
@@ -2681,6 +2837,11 @@ async function boot(){
   let dr=await stGet("kotei-defroles");
   if(!dr){ dr=deepCopy(DEFAULT_DEFROLES); await stSet("kotei-defroles",dr); }
   defRoles=dr;
+  const lab=await stGet("kotei-labor");
+  laborCfg=Object.assign(JSON.parse(JSON.stringify(LABOR_DEFAULT)),lab||{});
+  if(!laborCfg.wages||typeof laborCfg.wages!=="object") laborCfg.wages={};
+  if(!laborCfg.ends||typeof laborCfg.ends!=="object") laborCfg.ends={};
+  $("lbDefWage").value=laborCfg.defWage??""; $("lbBreak").value=laborCfg.breakMin??"";
   rebuildDatalists(); renderMst(); renderMem(); renderCost();
   await refreshSaved(); await refreshTpl();
   await loadDay(todayStr(),{silent:true});
@@ -2706,8 +2867,10 @@ $("btnLogout").onclick=()=>{
   try{ localStorage.removeItem("kotei-rt"); }catch(e){}
   location.reload();
 };
+$("lbDefWage").addEventListener("input",e=>{ laborCfg.defWage=e.target.value.trim(); schedLab(); renderMem(); renderLabor(); });
+$("lbBreak").addEventListener("input",e=>{ laborCfg.breakMin=e.target.value.trim(); schedLab(); renderLabor(); });
 (async function init(){
-  bindBlocks();
+  bindBlocks(); laborBind();
   if(await tryRefresh()){ await boot(); }
   else{ $("loginOv").style.display="flex"; $("lgPass").focus(); }
 })();
