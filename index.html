@@ -263,7 +263,7 @@ table.costT td.muted{color:var(--mut)}
 <body>
 <div class="app">
 <div class="topbar">
-  <h1>製造工程表</h1><span class="sub">盛付スケジュール管理 v28.5 パート代予算</span>
+  <h1>製造工程表</h1><span class="sub">盛付スケジュール管理 v28.6 パート代予算</span>
   <span class="savestat" id="saveStat"></span>
   <button class="btn" id="btnLogout" style="font-size:11px;padding:3px 8px;border-color:#8fa5c0;color:#cfd9e6;background:transparent">ログアウト</button>
   <div class="tabs">
@@ -2334,11 +2334,14 @@ async function importSikomi(buf,fname){
     all.push(...kin198,...k397,...k398);
     if(!hol) all.push(dayNote(fixedRow("weekly/ピラフ/のし","5","")));  /* 大御所唐揚げ単品(398)の下 */
     if(!hol){
-      /* アボカドのハンバーグ弁当は6人で盛るので、weeklyより下の「6人の商品」のいちばん上に入れる
-         (別注は人数の少ない順に並んでいるので、6人以上の最初の商品の手前) */
+      /* アボカドのハンバーグ弁当は、商品マスターに登録した盛付人数どおりに入れる。
+         マスターの人数を直せば、取込のたびにその人数で入る(未登録のときだけ6人)。
+         並ぶ場所も人数に合わせて、weeklyより下の「その人数の商品」のいちばん上
+         (別注は人数の少ない順に並んでいるので、その人数以上の最初の商品の手前) */
       const avo=dayNote(fixedRow("アボカドのハンバーグ弁当","13",""));
-      avo.ppl="6";
-      const pos=newRows.findIndex(r=>sikomiSortKey(r)[0]>=6);
+      if(!String(avo.ppl||"").trim()) avo.ppl="6";
+      const avoPpl=parseInt(avo.ppl,10)||6;
+      const pos=newRows.findIndex(r=>sikomiSortKey(r)[0]>=avoPpl);
       newRows.splice(pos<0?newRows.length:pos,0,avo);
     }
     all.push(...newRows);
