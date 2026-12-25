@@ -263,7 +263,7 @@ table.costT td.muted{color:var(--mut)}
 <body>
 <div class="app">
 <div class="topbar">
-  <h1>製造工程表</h1><span class="sub">盛付スケジュール管理 v28.7 パート代予算</span>
+  <h1>製造工程表</h1><span class="sub">盛付スケジュール管理 v28.8 パート代予算</span>
   <span class="savestat" id="saveStat"></span>
   <button class="btn" id="btnLogout" style="font-size:11px;padding:3px 8px;border-color:#8fa5c0;color:#cfd9e6;background:transparent">ログアウト</button>
   <div class="tabs">
@@ -2347,9 +2347,9 @@ async function importSikomi(buf,fname){
     all.push(...chubo); /* 調理場盛付の3品(平日だけ。土日祝は取込の時点で外れている) */
     if(!hol) all.push(dayNote(fixedRow("weekly/ピラフ/のし","5","")));
     if(!hol){
-      /* 日替わり(アボカドのハンバーグ弁当)は weekly のすぐ下。盛付人数は商品マスターどおり(未登録のときだけ6人) */
+      /* 日替わり(アボカドのハンバーグ弁当)は weekly のすぐ下。盛付人数は商品マスターどおり(未登録のときだけ5人) */
       const avo=dayNote(fixedRow("アボカドのハンバーグ弁当","13",""));
-      if(!String(avo.ppl||"").trim()) avo.ppl="6";
+      if(!String(avo.ppl||"").trim()) avo.ppl="5";
       all.push(avo);
     }
     all.push(...newRows);
@@ -2880,6 +2880,9 @@ async function boot(){
     if(p470&&String(p470.sec).trim()===""){ p470.sec=6; p470.ppl=4; changed=true; }
     if(!m.some(x=>String(x.code)==="277")){ m.push({code:"277",sym:"",name:"留置夕食",sec:"",rice:"",ppl:4}); changed=true; }
     if(!m.some(x=>String(x.code)==="278")){ m.push({code:"278",sym:"",name:"留置昼食",sec:"",rice:"",ppl:4}); changed=true; }
+    /* 2026-12-25: アボカドのハンバーグ弁当の盛付人数を5人に(1回だけ。あとで手で直した値は触らない) */
+    for(const x of m){ if(String(x.name||"").includes("アボカドのハンバーグ")&&!x.fixPpl202612){
+      x.ppl=5; x.fixPpl202612=true; changed=true; } }
     if(changed) await stSet("kotei-master",m);
   }
   master=m;
