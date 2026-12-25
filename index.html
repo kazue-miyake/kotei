@@ -263,7 +263,7 @@ table.costT td.muted{color:var(--mut)}
 <body>
 <div class="app">
 <div class="topbar">
-  <h1>製造工程表</h1><span class="sub">盛付スケジュール管理 v28.6 パート代予算</span>
+  <h1>製造工程表</h1><span class="sub">盛付スケジュール管理 v28.7 パート代予算</span>
   <span class="savestat" id="saveStat"></span>
   <button class="btn" id="btnLogout" style="font-size:11px;padding:3px 8px;border-color:#8fa5c0;color:#cfd9e6;background:transparent">ログアウト</button>
   <div class="tabs">
@@ -2004,7 +2004,10 @@ async function importShift(buf,optSheet,optYear){
 }
 
 /* ================= 仕込み表(CSV)取込 ================= */
-const SIKOMI_EXCL=["牛タン弁当","焼き鳥弁当","牛しぐれ弁当","検体"]; /* 調理場盛付・検体行は工程表に入れない */
+const SIKOMI_EXCL=["検体"]; /* 検体行は工程表に入れない */
+/* 調理場盛付の3品。2026-12から平日は工程表に入れる(土日祝は今までどおり入れない)。
+   並びは 唐揚げ弁当→カップ唐揚げ の下に、この順で入る */
+const SIKOMI_CHUBO=["焼き鳥弁当","牛タン弁当","牛しぐれ弁当"];
 const KEN_CUST=["ブケトーカイ","もくせい会館","グランヒルズ"];  /* この届け先がある商品は検食+1 */
 /* 日本の祝日(2026-2027)。以降の年は要追加 */
 const JP_HOL=new Set(["2026-01-01","2026-01-12","2026-02-11","2026-02-23","2026-03-20","2026-04-29","2026-05-03","2026-05-04","2026-05-05","2026-05-06","2026-07-20","2026-08-11","2026-09-21","2026-09-22","2026-09-23","2026-10-12","2026-11-03","2026-11-23",
@@ -2145,8 +2148,9 @@ function readSikomiCSV(text){
     const judge=mname||nameDisp;
     if(SIKOMI_EXCL.some(x=>judge.includes(x))){
       rep.exclSum+=qty;
-      rep.excluded.push({line:ln,reason:"調理場盛付・検体(工程表に入れない商品)",code,name:judge,qty}); continue;
+      rep.excluded.push({line:ln,reason:"検体(工程表に入れない商品)",code,name:judge,qty}); continue;
     }
+    const chubo=SIKOMI_CHUBO.findIndex(x=>judge.includes(x)); /* 土日祝かどうかは日付が分かってから判断 */
     const cust=cell(f,"cust").trim();
     const memos=col.memo.map(i=>String(f[i]??"").trim()).filter(Boolean);
     const ryuchi=judge.includes("留置");
@@ -2158,6 +2162,7 @@ function readSikomiCSV(text){
     const key= ryuchi? "留置"+ryu : (ori? "375#"+(++oriSeq) : (tk||code));
     if(!prods.has(key)) prods.set(key,{code,name:nameDisp,mname,qty:0,ken:0,ryuchi,ryu,ori,cust,qs:[],kentai:false,times:new Set(),memos:new Set(),lines:[],byCode:new Map(),tk});
     const p=prods.get(key);
+    if(chubo>=0) p.chubo=chubo;
     p.qty+=qty; if(qty) p.qs.push(qty); p.lines.push(ln);
     if(!p.byCode.has(code)) p.byCode.set(code,{label:sikomiTaxLabel(m,nameDisp,code),qty:0});
     p.byCode.get(code).qty+=qty;
@@ -2171,6 +2176,11 @@ function readSikomiCSV(text){
   /* 数量0(空白だけ)の商品は工程表に入れない */
   for(const [k,p] of [...prods]){ if(p.qty===0&&!p.kentai){ prods.delete(k);
     rep.excluded.push({line:p.lines.join(","),reason:"数量が空白/0",code:p.code,name:p.mname||p.name,qty:0}); } }
+  /* 調理場盛付の3品は、土日祝の日は工程表に入れない */
+  if(dates.size===1&&isHolExt([...dates][0])){
+    for(const [k,p] of [...prods]){ if(p.chubo==null) continue; prods.delete(k); rep.exclSum+=p.qty;
+      rep.excluded.push({line:p.lines.join(","),reason:"調理場盛付(土日祝は工程表に入れない)",code:p.code,name:p.mname||p.name,qty:p.qty}); }
+  }
   rep.taxMerged=[];
   for(const p of prods.values()){ rep.toKotei+=p.qty; if(p.kentai) rep.kentaiAdd++;
     if(p.byCode&&p.byCode.size>1){
@@ -2318,13 +2328,15 @@ async function importSikomi(buf,fname){
   const ryuKind=nm=> nm==="留置昼"||nm==="留置夕" ? nm.slice(2) : null;
   if(!rows0.some(r=>hasProduct(r))){
     /* まっさらな日: 決まった型で組み立てる
-       留置夕→留置昼→(平日:ハンバーグ→金賞日替)→金賞CSV→(平日:weekly)→397→398→別注→
+       留置夕→留置昼→(平日:金賞日替)→金賞CSV→397→398→(平日:焼き鳥→牛タン→牛しぐれ)→
+       (平日:weekly→日替わりのアボカドのハンバーグ)→別注→
        (平日:日替わり準備→プチ→ごはん屋9:00締切)→オードブル→(平日:翌日用カップ) */
     const hol=isHolExt(ds);
     const take=fn=>{ const out=[]; for(let i=newRows.length-1;i>=0;i--){ if(fn(newRows[i])) out.unshift(newRows.splice(i,1)[0]); } return out; };
     const ryuYu=take(r=>r.name==="留置夕"), ryuHi=take(r=>r.name==="留置昼");
     const kin198=take(r=>String(r.code).trim()==="198");
     const k397=take(r=>String(r.code).trim()==="397"), k398=take(r=>String(r.code).trim()==="398");
+    const chubo=SIKOMI_CHUBO.flatMap(nm=>take(r=>String(r.name).includes(nm))); /* 焼き鳥→牛タン→牛しぐれ */
     const gohan=take(r=>String(r.code).trim()==="266"||String(r.name).includes("ごはん屋"));
     const odv=take(r=>isOdv(r.name)).sort(cmpRows);
     newRows.sort(cmpRows); /* 残り=別注: 人数少ない順→白→番号順 */
@@ -2332,17 +2344,13 @@ async function importSikomi(buf,fname){
     /* 平日の朝に作る日替わり分。ハンバーグは2026-11からアボカドのハンバーグ弁当(A-14) */
     if(!hol){ all.push(dayNote(fixedRow("金賞唐揚げ弁当","5",""))); }
     all.push(...kin198,...k397,...k398);
-    if(!hol) all.push(dayNote(fixedRow("weekly/ピラフ/のし","5","")));  /* 大御所唐揚げ単品(398)の下 */
+    all.push(...chubo); /* 調理場盛付の3品(平日だけ。土日祝は取込の時点で外れている) */
+    if(!hol) all.push(dayNote(fixedRow("weekly/ピラフ/のし","5","")));
     if(!hol){
-      /* アボカドのハンバーグ弁当は、商品マスターに登録した盛付人数どおりに入れる。
-         マスターの人数を直せば、取込のたびにその人数で入る(未登録のときだけ6人)。
-         並ぶ場所も人数に合わせて、weeklyより下の「その人数の商品」のいちばん上
-         (別注は人数の少ない順に並んでいるので、その人数以上の最初の商品の手前) */
+      /* 日替わり(アボカドのハンバーグ弁当)は weekly のすぐ下。盛付人数は商品マスターどおり(未登録のときだけ6人) */
       const avo=dayNote(fixedRow("アボカドのハンバーグ弁当","13",""));
       if(!String(avo.ppl||"").trim()) avo.ppl="6";
-      const avoPpl=parseInt(avo.ppl,10)||6;
-      const pos=newRows.findIndex(r=>sikomiSortKey(r)[0]>=avoPpl);
-      newRows.splice(pos<0?newRows.length:pos,0,avo);
+      all.push(avo);
     }
     all.push(...newRows);
     if(!hol){
