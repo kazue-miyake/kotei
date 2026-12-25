@@ -263,7 +263,7 @@ table.costT td.muted{color:var(--mut)}
 <body>
 <div class="app">
 <div class="topbar">
-  <h1>製造工程表</h1><span class="sub">盛付スケジュール管理 v28.9 パート代予算</span>
+  <h1>製造工程表</h1><span class="sub">盛付スケジュール管理 v29.1 パート代予算</span>
   <span class="savestat" id="saveStat"></span>
   <button class="btn" id="btnLogout" style="font-size:11px;padding:3px 8px;border-color:#8fa5c0;color:#cfd9e6;background:transparent">ログアウト</button>
   <div class="tabs">
@@ -375,6 +375,7 @@ table.costT td.muted{color:var(--mut)}
     <div class="mrow">
       <input type="text" id="mstFilter" placeholder="検索(番号・記号・商品名)" style="width:240px">
       <button class="btn pri" id="btnMstAdd">＋ 商品を追加</button>
+      <button class="btn" id="btnMstLearn" title="12/10以降の工程表に入れた秒数・盛付人数から、マスターの空欄と未登録の商品を登録します(登録前に一覧で確認)">工程表から未登録を登録</button>
       <span class="hint">変更は自動保存されます。ご飯の空欄は「白」扱いです。ご飯は「炊込・白・黄」のように複数種も入力できます(候補から選んでも直接入力してもOK)。</span>
     </div>
     <div style="max-height:70vh;overflow:auto">
@@ -483,6 +484,9 @@ const CHECK_MEMBERS = ["藤田","見城"];
 const CHECK_BACKUP = "青木";
 /* シフト表の記号に関係なく、必ず盛付枠に入れる人(7:00出勤で盛付に入るため) */
 const FORCE_POUR = ["松山","山本"];
+/* 金曜日は山本が出荷(H)チェック係。盛付の最初から(出勤時間=朝礼と同じ)入る。
+   その日は藤田・見城はチェック枠でなく普通の盛付枠に入る(2026-12 依頼)。山本が休みの金曜は今までどおり */
+const FRI_CHECK = "山本";
 /* 枠が「早洗」などその他の枠でも、盛付の担当に入れる人(先頭もできる) */
 const ALWAYS_POUR = ["森山"];
 /* 「早洗」の枠の人も盛付の担当に入れる(2026-11-10の実績どおり。林・松尾・掛川など) */
@@ -1309,7 +1313,8 @@ function autoTimeText(a,morn){
   /* 役割が調理・米・唐揚・仕込の枠は、固定枠でなくても役割の時間を入れる
      (新人教育などで同じ役割の枠を2つ作ったとき、2人とも同じ時間になるように) */
   const r1=String(a.r1||"").trim();
-  if(a.fixed||ROLE_RULES[r1]!==undefined){ rule=ROLE_RULES[r1]; if(rule==null||rule==="") rule=rules[a.name]||null; }
+  if(a.timeRule!=null&&a.timeRule!=="") rule=a.timeRule; /* 枠ごとの決まり(金曜の山本=朝礼と同じ など) */
+  else if(a.fixed||ROLE_RULES[r1]!==undefined){ rule=ROLE_RULES[r1]; if(rule==null||rule==="") rule=rules[a.name]||null; }
   else rule=rules[a.name]||null;
   rule=String(rule??"").trim();
   if(!rule) return "";
@@ -1383,7 +1388,7 @@ function attChange(e){
   const ix=e.target.dataset.ai, f=e.target.dataset.af;
   if(ix==null||!f) return;
   const a=day.att[+ix]; if(!a) return;
-  if(f==="name"){ a.name=e.target.value; renderAtt(); fillAll(); schedDay(); }
+  if(f==="name"){ a.name=e.target.value; delete a.timeRule; /* 人を入れ替えたら枠の時間の決まりも外す */ renderAtt(); fillAll(); schedDay(); }
   else if(f==="time"){ if(a.timeMan){ const m=pT(a.time); if(m!=null){ a.time=fT(m); e.target.value=a.time; } } recalc(); schedDay(); }
   else if(f==="end"){ if(a.endMan){ const m=pT(a.end); if(m!=null){ a.end=fT(m); e.target.value=a.end; } } renderLabor(); schedDay(); }
 }
@@ -1856,8 +1861,9 @@ function orderPours(pours){
   return leads.concat(rest,lasts,checks);
 }
 /* その日の出勤者リスト → シフト枠 */
-function buildAttForDay(list){
+function buildAttForDay(list,ds){
   const att=[];
+  const friH = !!ds && new Date(ds+"T00:00:00").getDay()===5 && list.some(p=>p.name===FRI_CHECK);
   /* 藤田・見城が誰も出ていない日は、青木が出荷(H)チェック係に回る */
   if(!list.some(p=>CHECK_MEMBERS.includes(p.name)||String(p.r1)==="H")){
     const bk=list.find(p=>p.name===CHECK_BACKUP);
@@ -1878,7 +1884,13 @@ function buildAttForDay(list){
     if(p._done) return;
     /* H(出荷チェック)の人は誰でもチェック枠。藤田・見城は盛付記号でもチェック枠。
        チェック枠の人は商品の盛付人数に関係なく、担当のいちばん最後の升に入る */
-    if(p.r1==="H"||(CHECK_MEMBERS.includes(p.name)&&p.r1==="盛付")){
+    if(friH&&p.name===FRI_CHECK){ /* 金曜: 山本がチェック係。出勤時間は朝礼と同じ(7:00固定のルールは使わない) */
+      checks.push({name:p.name,r1:"H",r2:p.r2||"",time:"",timeMan:false,fixed:false,pour:CHK,timeRule:"0"});
+    }
+    else if(friH&&CHECK_MEMBERS.includes(p.name)&&(p.r1==="盛付"||p.r1==="H")){ /* 金曜: 藤田・見城は普通の盛付 */
+      pours.push({name:p.name,r1:"盛付",r2:p.r2||"",time:"",timeMan:false,fixed:false,pour:true,kindMan:true});
+    }
+    else if(p.r1==="H"||(CHECK_MEMBERS.includes(p.name)&&p.r1==="盛付")){
       checks.push({name:p.name,r1:"H",r2:p.r2||"",time:"",timeMan:false,fixed:false,pour:CHK});
     }
     else if(p.r1==="盛付"||FORCE_POUR.includes(p.name)) pours.push({name:p.name,r1:"盛付",r2:p.r2||"",time:"",timeMan:false,fixed:false,pour:true});
@@ -1988,7 +2000,7 @@ async function importShift(buf,optSheet,optYear){
       if(ovwFrom==null||d<ovwFrom){ skip++; continue; }
       redone++;
     }
-    dd.att=buildAttForDay(list); /* 出勤者の枠だけ入れ替え。商品の行(dd.blocks)は触らない */
+    dd.att=buildAttForDay(list,ds); /* 出勤者の枠だけ入れ替え。商品の行(dd.blocks)は触らない */
     if(!(await stSet("kotei-day:"+ds,dd))){ alert("保存に失敗し中断しました("+ds+")。"); break; }
     if(ds===curDate) touchedCur=true;
     done++;
@@ -2418,6 +2430,88 @@ async function importSikomi(buf,fname){
   setStat(ds+" に取り込みました");
 }
 
+
+/* ================= 工程表 → 商品マスター(未登録の登録) =================
+   2026-12 依頼: 記号や商品名はあるのに秒数・盛付人数が空欄の商品、マスターに無い商品Noを、
+   工程表に入れた数字から登録する。マスターに入っている値は上書きしない(空欄を埋めるだけ)。
+   日によって数字が違うときは一番多い値(同数なら新しい日の値)を候補にし、一覧に内訳を出す */
+const MST_LEARN_FROM="2026-12-10";
+function mstLearnPick(vals){ /* vals=[{v,ds}] → {v, note, split} */
+  const cnt=new Map(), last=new Map();
+  for(const x of vals){ cnt.set(x.v,(cnt.get(x.v)||0)+1); if(!last.has(x.v)||x.ds>last.get(x.v)) last.set(x.v,x.ds); }
+  const ks=[...cnt.keys()].sort((a,b)=>cnt.get(b)-cnt.get(a)||String(last.get(b)).localeCompare(String(last.get(a))));
+  return {v:ks[0], split:ks.length>1, note:ks.map(k=>k+"×"+cnt.get(k)+"日").join(" / ")};
+}
+async function mstLearnFromDays(){
+  setStat("工程表を読み込み中…");
+  let keys;
+  try{ keys=(await stList("kotei-day:")).map(k=>k.replace("kotei-day:","")).filter(d=>d>=MST_LEARN_FROM).sort(); }
+  catch(e){ alert("クラウドに接続できませんでした。"); return; }
+  /* 商品ごとに、工程表に入っていた秒数・人数・ご飯を集める */
+  const acc=new Map(); /* key → {m, code, sym, name, sec:[], ppl:[], rice:[]} */
+  for(const ds of keys){
+    let d; try{ d=await stGet("kotei-day:"+ds); }catch(e){ continue; }
+    d=normDay(d);
+    for(const b of d.blocks) for(const r of b.rows){
+      if(!hasProduct(r)) continue;
+      const code=String(r.code||"").trim(), name=String(r.name||"").trim();
+      const m= code? findMstByCode(code) : findByName(name);
+      if(!m&&!code) continue;                  /* 番号もマスターも無い行(手書きの作業行など)は対象外 */
+      if(code==="375") continue;               /* 折詰は中身が毎回違う */
+      const key= m? "M:"+master.indexOf(m) : "N:"+code;
+      if(!acc.has(key)) acc.set(key,{m,code,sym:String(r.sym||"").trim(),name,sec:[],ppl:[],rice:[]});
+      const a=acc.get(key);
+      const sec=String(r.sec??"").trim(), ppl=String(r.ppl??"").trim(), rice=String(r.rice??"").trim();
+      if(sec&&isFinite(Number(sec))) a.sec.push({v:sec,ds});
+      if(ppl&&isFinite(Number(ppl))) a.ppl.push({v:ppl,ds});
+      if(rice) a.rice.push({v:rice,ds});
+      if(!a.sym&&r.sym) a.sym=String(r.sym).trim();
+    }
+  }
+  /* 登録の候補 */
+  const props=[];
+  for(const a of acc.values()){
+    if(a.m){
+      const ch={}, notes=[];
+      if(String(a.m.sec??"").trim()===""&&a.sec.length){ const p=mstLearnPick(a.sec); ch.sec=p.v; notes.push("秒数 "+p.v+(p.split?"(内訳 "+p.note+")":"")); }
+      if(String(a.m.ppl??"").trim()===""&&a.ppl.length){ const p=mstLearnPick(a.ppl); ch.ppl=p.v; notes.push("盛付人数 "+p.v+(p.split?"(内訳 "+p.note+")":"")); }
+      if(Object.keys(ch).length) props.push({kind:"空欄を埋める",m:a.m,ch,label:[a.m.code,a.m.sym,a.m.name].filter(x=>String(x||"").trim()).join(" ／ "),notes,split:notes.some(n=>n.includes("内訳"))});
+    }else{
+      const sec=a.sec.length?mstLearnPick(a.sec):null, ppl=a.ppl.length?mstLearnPick(a.ppl):null, rice=a.rice.length?mstLearnPick(a.rice):null;
+      const notes=[]; if(sec) notes.push("秒数 "+sec.v+(sec.split?"(内訳 "+sec.note+")":"")); if(ppl) notes.push("盛付人数 "+ppl.v+(ppl.split?"(内訳 "+ppl.note+")":"")); if(rice&&rice.v!=="白") notes.push("ご飯 "+rice.v);
+      if(!notes.length) notes.push("(秒数・人数は工程表にも未入力。番号と名前だけ登録)");
+      props.push({kind:"新しく追加",nw:{code:a.code,sym:a.sym,name:a.name,sec:sec?sec.v:"",rice:rice&&rice.v!=="白"?rice.v:"",ppl:ppl?ppl.v:""},
+        label:[a.code,a.sym,a.name].filter(Boolean).join(" ／ "),notes,split:notes.some(n=>n.includes("内訳"))});
+    }
+  }
+  setStat("");
+  if(!props.length){ alert(MST_LEARN_FROM+" 以降の工程表("+keys.length+"日分)から、登録できる未登録の数字は見つかりませんでした。"); return; }
+  /* 確認の一覧(チェックを外した商品は登録しない) */
+  const dlg=document.createElement("dialog");
+  dlg.style.cssText="max-width:900px;width:94vw;border:1px solid var(--line);border-radius:8px;padding:0";
+  dlg.innerHTML='<div style="background:var(--navy);color:#fff;padding:8px 14px;font-weight:700">工程表から商品マスターに登録（'+MST_LEARN_FROM+'以降 '+keys.length+'日分）</div>'+
+    '<div style="padding:8px 14px;font-size:12.5px">チェックした商品だけ登録します。マスターに入っている値は変えません。<b style="color:var(--accent)">オレンジ</b>は日によって数字が違った商品です（一番多い値を入れます。違うときはチェックを外して手で入れてください）。</div>'+
+    '<div style="max-height:60vh;overflow:auto;padding:0 14px"><table class="mst" style="width:100%">'+
+    '<tr><th style="width:36px"></th><th style="width:90px">種類</th><th>商品</th><th>登録する値</th></tr>'+
+    props.map((p,i)=>'<tr'+(p.split?' style="background:#fff1e6"':'')+'><td style="text-align:center"><input type="checkbox" data-li="'+i+'" checked></td><td>'+p.kind+'</td><td>'+esc(p.label)+'</td><td>'+esc(p.notes.join("、"))+'</td></tr>').join("")+
+    '</table></div><div style="padding:8px 14px;display:flex;gap:8px;justify-content:flex-end;border-top:1px solid var(--line)">'+
+    '<button class="btn" data-x="no">やめる</button><button class="btn pri" data-x="ok">チェックした商品を登録</button></div>';
+  document.body.appendChild(dlg);
+  const ok=await new Promise(res=>{ dlg.querySelector('[data-x="no"]').onclick=()=>{dlg.close();res(false);};
+    dlg.querySelector('[data-x="ok"]').onclick=()=>{dlg.close();res(true);}; dlg.showModal(); });
+  const picked=ok? [...dlg.querySelectorAll("input[data-li]")].filter(x=>x.checked).map(x=>props[+x.dataset.li]) : [];
+  dlg.remove();
+  if(!picked.length) return;
+  let fill=0, add=0;
+  for(const p of picked){
+    if(p.m){ for(const [k,v] of Object.entries(p.ch)) if(String(p.m[k]??"").trim()==="") p.m[k]=v; fill++; }
+    else if(!findMstByCode(p.nw.code)){ master.push(p.nw); add++; }
+  }
+  renderMst(); rebuildDatalists();
+  if(await stSet("kotei-master",master)){ setStat("保存済み "+new Date().toTimeString().slice(0,5));
+    alert("商品マスターに登録しました。空欄を埋めた商品: "+fill+"件 ／ 新しく追加: "+add+"件\n次の取込から、この秒数・人数が自動で入ります。"); }
+}
+
 /* ================= 原価管理 ================= */
 function costNum(v){
   if(v==null||String(v).trim()==="") return null;
@@ -2814,6 +2908,7 @@ $("attT").addEventListener("change",attChange);
 $("attT").addEventListener("click",attClick);
 
 $("mstFilter").addEventListener("input",renderMst);
+$("btnMstLearn").onclick=()=>mstLearnFromDays().catch(e=>{ alert("登録できませんでした: "+((e&&e.message)||e)); setStat("登録エラー",true); });
 $("btnMstAdd").onclick=()=>{ master.unshift({code:"",sym:"",name:"",sec:"",rice:"",ppl:""}); renderMst(); schedMst(); };
 $("mstT").addEventListener("input",mstInput);
 $("mstT").addEventListener("click",mstClick);
