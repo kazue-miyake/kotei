@@ -263,7 +263,7 @@ table.costT td.muted{color:var(--mut)}
 <body>
 <div class="app">
 <div class="topbar">
-  <h1>製造工程表</h1><span class="sub">盛付スケジュール管理 v28.8 パート代予算</span>
+  <h1>製造工程表</h1><span class="sub">盛付スケジュール管理 v28.9 パート代予算</span>
   <span class="savestat" id="saveStat"></span>
   <button class="btn" id="btnLogout" style="font-size:11px;padding:3px 8px;border-color:#8fa5c0;color:#cfd9e6;background:transparent">ログアウト</button>
   <div class="tabs">
@@ -2208,7 +2208,7 @@ function sikomiReportText(ds,rep,res){
   else L.push("  "+(rep.totalOk?"✓ 一致":"⚠ 不一致")+"  CSVの【総計】 "+rep.csvTotal+" / 取込んだ明細の合計 "+rep.readSum+(rep.totalOk?"":"(差 "+(rep.readSum-rep.csvTotal)+")"));
   if(rep.csvTotalCount>1) L.push("  ※【総計】の行が"+rep.csvTotalCount+"行あります。最後の行の値で照合しました");
   L.push("  内訳: 工程表へ "+rep.toKotei+" ／ 工程表に入れない商品 "+rep.exclSum+(rep.kentaiAdd?" ／ 検体の+1 を"+rep.kentaiAdd+"品目に追加":""));
-  L.push("  明細 "+rep.lineCount+"行 → 工程表 "+(res? res.items : "-")+"品目(同じ商品Noは合算)");
+  L.push("  明細 "+rep.lineCount+"行"+(res? " → 工程表 "+res.items+"品目(同じ商品Noは合算)" : ""));
   L.push("  【計】の検算: "+rep.keiChecks+"か所"+(rep.keiNg.length?" うち不一致 "+rep.keiNg.length+"か所":" すべて一致"));
   for(const k of rep.keiNg) L.push("    ⚠ "+k.line+"行目の【計】 "+k.kei+" ≠ 明細の合計 "+k.sum+"(商品No "+k.codes+")");
   L.push("");
@@ -2315,7 +2315,6 @@ async function importSikomi(buf,fname){
     if(isFinite(qn)&&qn>0&&qn<=9) r.note=("【並べ候補】"+(r.note||"")).trim(); /* 9個以下は「並べ」作業の候補 */
     return r;
   });
-  const newRows0=newRows.slice(); /* レポート用(下の組み立てで newRows から抜いていくため) */
   const cmpRows=(a,b)=>{ const ka=sikomiSortKey(a),kb=sikomiSortKey(b);
     return ka[0]-kb[0]||ka[1]-kb[1]||String(a.code).localeCompare(String(b.code)); };
   /* 既存データの読み込み */
@@ -2410,14 +2409,13 @@ async function importSikomi(buf,fname){
   }
   if(!(await stSet("kotei-day:"+ds,dd2))){ alert("保存に失敗しました。"); return; }
   await refreshSaved();
-  let msg="商品: "+(added+upd+kept+same)+"品目";
-  if(added) msg+="(新規"+added+")"; if(upd) msg+=" 食数更新"+upd; if(kept) msg+=" 手修正のまま"+kept; if(del) msg+=" 削除"+del;
-  const tot=newRows0.reduce((s,r)=>s+(parseInt(r.qty,10)||0),0);
-  msg+="\n工程表に入れた食数: "+tot+(rep.kentaiAdd?"(検体+"+rep.kentaiAdd+"を含む)":"");
+  /* 取込後のレポートは、問題があるとき(総計が合わない・【計】が合わない・マスター未登録・数量が読めない)だけ出す。
+     食数などの反映結果のお知らせは出さない(2026-12-25 依頼) */
   const bad=!rep.totalOk||rep.keiNg.length>0||rep.noMst.size>0||rep.badQty.length>0;
-  const txt=sikomiReportText(ds,rep,{items:newRows0.length,msg});
-  if(ds===curDate){ await loadDay(curDate,{silent:true}); await showSikomiReport(txt,bad); }
-  else{ await showSikomiReport(txt,bad); if(confirm(ds+" を開きますか?")) await loadDay(ds); }
+  if(bad) await showSikomiReport(sikomiReportText(ds,rep,null),true);
+  if(ds===curDate) await loadDay(curDate,{silent:true});
+  else if(confirm(ds+" を開きますか?")) await loadDay(ds);
+  setStat(ds+" に取り込みました");
 }
 
 /* ================= 原価管理 ================= */
